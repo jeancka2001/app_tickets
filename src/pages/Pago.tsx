@@ -1,17 +1,27 @@
 import { useState, useRef, useEffect } from 'react';
+import marcaTickets from '../images/MARCA_TICKETS.png';
 import {
   IonContent, IonHeader, IonPage, IonTitle, IonToolbar,
   IonButtons, IonBackButton, IonButton, IonSpinner, IonIcon,
+  IonModal, IonActionSheet,
 } from '@ionic/react';
 import { useLocation, useHistory } from 'react-router-dom';
+import ZoomableImage from '../components/ZoomableImage';
+import { marcarOrdenCreada } from '../utils/ordenCreada';
+import { deslizarSiNoSeVe } from '../utils/deslizarABoton';
+import { obtenerImagen, type OrigenImagen } from '../utils/elegirImagen';
 import {
   checkmarkCircleOutline, openOutline, cameraOutline,
   copyOutline, checkmarkOutline, alertCircleOutline,
-  closeCircleOutline, logoWhatsapp,
+  closeCircleOutline, logoWhatsapp, chevronBackOutline, mailOutline,
+  qrCodeOutline, linkOutline, shareSocialOutline, imageOutline, closeOutline,
+  imagesOutline, documentOutline,
 } from 'ionicons/icons';
 import axios from 'axios';
 import { MS_LOGIN_AUTH_HEADERS } from '../utils/msLoginAuth';
 import { obtenerMetodosPagoActivos } from '../utils/metodosPago';
+import { usePendientes } from '../context/PendientesContext';
+import { qrDunaSrc, compartirQrDuna, puedeCompartirQr } from '../utils/dunaQr';
 import './Pago.css';
 
 interface PagoState {
@@ -53,6 +63,11 @@ interface MetodoItem {
   label: string;
   pct: number;
   desc: string;
+  /* Si en este método se cobra el "Servicio Em. por Boleto" (comision_boleto
+     de la localidad). Lo configura el admin por evento+método en la web
+     (ComisionBoletoPanel → comision_boleto_metodos_evento) y el backend lo
+     resuelve en metodos_pago_activos; sin restricción viene en true. */
+  aplicaComisionBoleto: boolean;
 }
 
 /* Todos los métodos que el admin activa/desactiva y les configura la
@@ -84,6 +99,12 @@ const METODOS_CONFIGURABLES: { key: string; configMetodo: string; label: string;
   { key: 'Banco Guayaquil', configMetodo: 'Efectivo',      label: 'Banco Guayaquil App',           pctDefault: 0.08 },
 ];
 
+/* Imagen de referencia para pagar por transferencia/depósito (botón
+   "Abrir imagen" en la fase de depósito). */
+const IMAGEN_TRANSFERENCIA = 'https://inbox.send.ec/api/upload?file=image/whatsapp-image-1790696998196.jpg';
+
+const WHATSAPP_SOPORTE = 'https://api.whatsapp.com/send?phone=593980009000';
+
 const CUENTAS = [
   { banco: 'Banco Pichincha', cuenta: '2100298093', ruc: '0993377293001', tipo: 'Corriente'   },
   { banco: 'Banco Guayaquil',  cuenta: '18057352',   ruc: '0993377293001', tipo: 'Corriente' },
@@ -94,22 +115,67 @@ const getUserData = () => {
   catch { return {}; }
 };
 
-type Fase = 'seleccion' | 'deposito' | 'bg' | 'exito';
+/* seleccion → resumen (revisar y confirmar) → deposito | bg | exito */
+type Fase = 'seleccion' | 'resumen' | 'deposito' | 'bg' | 'exito';
+
+/* Pantalla de carga al registrar la compra o el pago: dura al menos esto
+   aunque el servidor responda al instante (p.ej. transferencia), para que
+   no parezca que "no pasó nada". */
+const DURACION_MIN_CARGA_MS = 2000;
+const MENSAJES_CARGA = ['Registrando tu compra…', 'Verificando los datos…', '¡Ya casi está!'];
+
+/* Pasarelas cuyo link de pago el backend además envía por correo al cliente
+   (enviarCorreoLinkPago en MS-LOGIN-BOLETERIA/functionPagos.js). Duna NO
+   manda correo hoy, por eso no se le muestra el aviso. */
+const METODOS_LINK_POR_CORREO = ['PagoPlux', 'Payphone'];
 
 const Pago: React.FC = () => {
   const location = useLocation<PagoState>();
   const history  = useHistory();
+  const { refreshPendientes } = usePendientes();
   const st = location.state ?? ({} as PagoState);
   const ud = getUserData();
 
   /* ── Selección ── */
   const [metodo, setMetodo]     = useState('');
+  /* Deuna: "link" abre la app de Deuna al instante en este teléfono; "qr"
+     genera un código para que lo pague otra persona/otro teléfono. El QR
+     queda guardado en la orden y se puede volver a ver en Compras. */
+  const [dunaModo, setDunaModo] = useState<'link' | 'qr'>('link');
   const [metodosDisponibles, setMetodosDisponibles] = useState<MetodoItem[] | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError]       = useState('');
   const [urlPago, setUrlPago]   = useState('');
   const [fase, setFase]         = useState<Fase>('seleccion');
+  /* Orden ya generada (pantalla final): al retroceder se debe llegar a
+     Eventos, no a los asientos (ver utils/ordenCreada.ts). */
+  useEffect(() => {
+    if (fase === 'deposito' || fase === 'bg' || fase === 'exito') marcarOrdenCreada();
+  }, [fase]);
   const [idRegistro, setIdRegistro] = useState<number | null>(null);
+  const [procesandoCompra, setProcesandoCompra] = useState(false);
+  const [verImagenTransf, setVerImagenTransf] = useState(false);
+
+  const [mensajeCargaIdx, setMensajeCargaIdx] = useState(0);
+
+  useEffect(() => {
+    if (!procesandoCompra) { setMensajeCargaIdx(0); return; }
+    const t = setInterval(() => setMensajeCargaIdx(i => (i + 1) % MENSAJES_CARGA.length), 900);
+    return () => clearInterval(t);
+  }, [procesandoCompra]);
+
+  const conCargaMinima = async (fn: () => Promise<void>) => {
+    setProcesandoCompra(true);
+    const inicio = Date.now();
+    try {
+      await fn();
+    } finally {
+      const resta = DURACION_MIN_CARGA_MS - (Date.now() - inicio);
+      if (resta > 0) await new Promise(r => setTimeout(r, resta));
+      setProcesandoCompra(false);
+    }
+  };
+
 
   /* Trae, igual que ModalFormasPago.js/ModalPago.js en la web, qué
      pasarelas están activas y su comisión bancaria configurada — así si
@@ -130,7 +196,8 @@ const Pago: React.FC = () => {
           const desc = m.key === 'Deposito'
             ? (pct > 0 ? `+${Math.round(pct * 100)}% · aprobación manual` : 'Aprobación manual')
             : `+${Math.round(pct * 100)}% comisión procesamiento`;
-          return { key: m.key, label: m.label, pct, desc };
+          const aplicaComisionBoleto = porMetodo.get(m.configMetodo)?.aplica_comision_boleto ?? true;
+          return { key: m.key, label: m.label, pct, desc, aplicaComisionBoleto };
         });
       if (cancelado) return;
       setMetodosDisponibles(lista);
@@ -150,7 +217,41 @@ const Pago: React.FC = () => {
   const [enviandoPago, setEnviandoPago] = useState(false);
   const [errorDep,     setErrorDep]     = useState('');
 
-  const met = metodosDisponibles?.find(x => x.key === metodo) ?? { key: '', label: '', pct: 0, desc: '' };
+  /* Si el botón principal de la fase quedó debajo del borde de la pantalla
+     (teléfonos chicos), se desliza hasta abajo para que se vea:
+     - seleccion: "Confirmar", cuando ya cargaron los métodos de pago,
+     - resumen: "Confirmar y pagar",
+     - deposito: "Enviar comprobante", recién cuando el comprobante ya se
+       analizó (antes el cliente tiene que ver las cuentas y subirlo),
+     - bg / exito: los botones finales ("Ver mis compras"…). */
+  const contentRef = useRef<HTMLIonContentElement>(null);
+  const metodosListos = metodosDisponibles !== null;
+  const comprobanteListo = !!imagenUrl && !analizando;
+  useEffect(() => {
+    if (procesandoCompra) return;
+    if (fase === 'seleccion' && !metodosListos) return;
+    if (fase === 'deposito' && !comprobanteListo) return;
+    const selector = fase === 'exito' ? '.pago-exito ion-button:last-of-type' : '.btn-confirmar';
+    return deslizarSiNoSeVe(contentRef.current, selector);
+  }, [fase, metodosListos, comprobanteListo, procesandoCompra]);
+
+  const met = metodosDisponibles?.find(x => x.key === metodo)
+    ?? { key: '', label: '', pct: 0, desc: '', aplicaComisionBoleto: true };
+
+  const esQrDuna = metodo === 'Duna' && dunaModo === 'qr';
+  /* QR ya generado (pantalla de éxito): se reconoce por el contenido de la
+     url que devolvió el backend, no solo por el modo elegido. */
+  const qrExito = metodo === 'Duna' ? qrDunaSrc(urlPago) : null;
+
+  const compartirQr = async () => {
+    if (!qrExito) return;
+    try {
+      await compartirQrDuna(qrExito, idRegistro);
+    } catch (e) {
+      if (/cancel|in progress/i.test(String((e as Error)?.message ?? e))) return;
+      setError('No se pudo compartir el código QR.');
+    }
+  };
 
   /* Convertir siempre a number — location.state puede venir como string
      cuando Ionic reutiliza la página en la pila de navegación */
@@ -159,7 +260,9 @@ const Pago: React.FC = () => {
   const comBoleto   = Number(st.comisionBoleto || 0);
 
   const subtotal         = precioNum * cantidadNum;
-  const comisionServicio = cantidadNum * comBoleto;
+  /* El backend (registraCompra) guarda lo que se le manda: si este método
+     no cobra emisión por boleto para el evento, va en 0 en total y detalle. */
+  const comisionServicio = met.aplicaComisionBoleto ? cantidadNum * comBoleto : 0;
   const ivaRate          = parseFloat((st.iva || '1.00').replace('1.', '0.'));
   const ivaImporte       = subtotal * ivaRate;
   const comisionBancaria = (subtotal + ivaImporte) * met.pct;
@@ -172,8 +275,10 @@ const Pago: React.FC = () => {
     }).catch(() => {});
   };
 
-  /* ── Crear orden ── */
-  const confirmar = async () => {
+  /* ── Crear orden ── (desde el resumen, con pantalla de carga) */
+  const confirmar = () => conCargaMinima(registrarCompra);
+
+  const registrarCompra = async () => {
     setCargando(true);
     setError('');
     try {
@@ -214,7 +319,11 @@ const Pago: React.FC = () => {
           iva:               ivaImporte.toFixed(2),
         },
         transaccion: '',
-        canal: 'app',
+        /* El backend decide QR vs deeplink de Deuna por el canal: "Web" →
+           QR, cualquier otro → link (LinkPagoDuna). Mismo criterio que la
+           web y la app de ventas. Efecto secundario: esa orden queda con
+           canal "Web" en los reportes. */
+        canal: esQrDuna ? 'Web' : 'app',
       };
 
       const { data } = await axios.post(`${URL_BASE}/registraCompra`, payload, { headers: API_HDR });
@@ -227,17 +336,23 @@ const Pago: React.FC = () => {
         if (data?.success === false && data?.message) {
           setError(data.message);
         } else {
+          refreshPendientes();
           setFase('bg');
         }
         return;
       }
 
       if (data.success || data.idRegistro) {
+        /* La orden nace "Pendiente": se refresca el contador ya mismo para
+           que Eventos bloquee otra compra hasta pagarla o anularla (antes
+           solo se refrescaba al montar el Dashboard o entrar a Compras). */
+        refreshPendientes();
         setIdRegistro(data.idRegistro || data.id || 0);
         if (metodo === 'Deposito') {
           setFase('deposito');
         } else {
-          if (data.url) { setUrlPago(data.url); window.open(data.url, '_system'); }
+          /* En modo QR la "url" es la imagen del código, no una página: no se abre. */
+          if (data.url) { setUrlPago(data.url); if (!esQrDuna) window.open(data.url, '_system'); }
           setFase('exito');
         }
       } else {
@@ -254,11 +369,24 @@ const Pago: React.FC = () => {
     }
   };
 
-  /* ── Subir imagen + OCR ── */
-  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  /* ── Subir imagen + OCR ──
+     El comprobante puede venir de 3 lados (menú "Subir comprobante"):
+     cámara, galería (plugin Camera) o un archivo del teléfono (<input>).
+     Los tres terminan en procesarComprobante. */
+  const [elegirOrigen, setElegirOrigen] = useState(false);
+
+  const desdeCamara = async (origen: OrigenImagen) => {
+    const file = await obtenerImagen(origen);
+    if (file) procesarComprobante(file);
+  };
+
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
     if (inputRef.current) inputRef.current.value = '';
+    if (file) procesarComprobante(file);
+  };
+
+  const procesarComprobante = async (file: File) => {
 
     const reader = new FileReader();
     reader.onload = (ev) => setImagenLocal(ev.target?.result as string);
@@ -297,9 +425,13 @@ const Pago: React.FC = () => {
     }
   };
 
-  /* ── Confirmar pago con datos OCR ── */
-  const confirmarDeposito = async (forzarRevision = false) => {
+  /* ── Confirmar pago con datos OCR ── (con pantalla de carga) */
+  const confirmarDeposito = (forzarRevision = false) => {
     if (!imagenUrl) { setErrorDep('Adjunta la imagen del comprobante.'); return; }
+    return conCargaMinima(() => enviarDeposito(forzarRevision));
+  };
+
+  const enviarDeposito = async (forzarRevision: boolean) => {
     setEnviandoPago(true);
     setErrorDep('');
     try {
@@ -340,7 +472,6 @@ const Pago: React.FC = () => {
   const nivelSosp  = String(ocr?.validacion?.nivel_sospecha || '').toLowerCase();
   const adulter    = Boolean(ocr?.validacion?.posible_adulteracion);
   const esOCRFuerte = ocr !== null && ocrOk && nivelSosp === 'bajo' && !adulter && montoOk && numTxDep.length >= 4;
-  const tieneProblema = !analizando && (ocrError || (ocr !== null && !esOCRFuerte));
 
   /* ── Un único IonPage siempre montado — evita blank screen en Ionic ── */
   return (
@@ -352,8 +483,16 @@ const Pago: React.FC = () => {
               <IonBackButton defaultHref="/dashboard/eventos" text="" />
             </IonButtons>
           )}
+          {fase === 'resumen' && (
+            <IonButtons slot="start">
+              <IonButton onClick={() => setFase('seleccion')} disabled={procesandoCompra}>
+                <IonIcon icon={chevronBackOutline} slot="icon-only" />
+              </IonButton>
+            </IonButtons>
+          )}
           <IonTitle>
             {fase === 'exito'    ? 'Pago registrado'
+              : fase === 'resumen'  ? 'Resumen de compra'
               : fase === 'deposito' ? 'Realizar transferencia'
               : fase === 'bg'       ? 'Código de pago'
               : 'Confirmar pago'}
@@ -361,7 +500,10 @@ const Pago: React.FC = () => {
         </IonToolbar>
       </IonHeader>
 
-      <IonContent className="pago-content">
+      <IonContent className="pago-content" ref={contentRef}>
+        <div aria-hidden="true" className="page-watermark">
+          <img src={marcaTickets} alt="" />
+        </div>
 
         {/* ─── ÉXITO ─── */}
         {fase === 'exito' && (
@@ -370,12 +512,41 @@ const Pago: React.FC = () => {
             <h2>¡Pedido registrado!</h2>
             {metodo === 'Deposito'
               ? <p>Tu comprobante fue recibido. Verificaremos tu pago y activaremos tus boletos en breve.</p>
-              : <p>Completa tu pago en la pasarela. Si no se abrió automáticamente, usa el botón de abajo.</p>
+              : qrExito
+                ? <p>Escanea este código con la app de Deuna o de tu banco (desde cualquier teléfono) para completar el pago. También lo encuentras en Compras.</p>
+                : <p>Completa tu pago en la pasarela. Si no se abrió automáticamente, usa el botón de abajo.</p>
             }
-            {urlPago && (
+            {qrExito && (
+              <div className="duna-qr-wrap">
+                <img src={qrExito} alt="Código QR de pago Deuna" className="duna-qr-img" />
+              </div>
+            )}
+            {qrExito && puedeCompartirQr() && (
+              <IonButton fill="outline" className="btn-volver-inicio" onClick={compartirQr}>
+                <IonIcon icon={shareSocialOutline} slot="start" />
+                Compartir código QR
+              </IonButton>
+            )}
+            {metodo !== 'Deposito' && urlPago && METODOS_LINK_POR_CORREO.includes(metodo) && (
+              <div className="pago-aviso-correo">
+                <IonIcon icon={mailOutline} />
+                <span>
+                  También te enviamos el link de pago a tu correo
+                  {ud.email ? <> <strong>{ud.email}</strong></> : null}. Revisa tu bandeja de entrada o spam.
+                </span>
+              </div>
+            )}
+            {urlPago && !qrExito && (
               <IonButton className="btn-ir-pago" href={urlPago} target="_blank">
                 <IonIcon icon={openOutline} slot="start" />
                 Ir al pago
+              </IonButton>
+            )}
+            {metodo === 'Deposito' && (
+              <IonButton fill="outline" className="btn-whatsapp"
+                onClick={() => window.open(WHATSAPP_SOPORTE, '_blank')}>
+                <IonIcon icon={logoWhatsapp} slot="start" />
+                Contactar por WhatsApp
               </IonButton>
             )}
             <IonButton fill="outline" className="btn-volver-inicio"
@@ -394,6 +565,12 @@ const Pago: React.FC = () => {
               <p className="dep-total-monto">${total.toFixed(2)}</p>
               <p className="dep-total-sub">{st.nombreEvento || '—'}</p>
             </div>
+
+            <IonButton expand="block" fill="outline" className="btn-abrir-imagen"
+              onClick={() => setVerImagenTransf(true)}>
+              <IonIcon icon={imageOutline} slot="start" />
+              Abrir imagen
+            </IonButton>
 
             <div className="pago-card">
               <h3 className="pago-card-title">Cuentas bancarias</h3>
@@ -439,13 +616,13 @@ const Pago: React.FC = () => {
                 <div className="dep-preview">
                   <img src={imagenLocal} alt="Comprobante" className="dep-preview-img" />
                   {!analizando && (
-                    <button className="dep-change-btn" onClick={() => inputRef.current?.click()}>
+                    <button className="dep-change-btn" onClick={() => setElegirOrigen(true)}>
                       Cambiar imagen
                     </button>
                   )}
                 </div>
               ) : (
-                <div className="dep-upload-area" onClick={() => inputRef.current?.click()}>
+                <div className="dep-upload-area" onClick={() => setElegirOrigen(true)}>
                   <IonIcon icon={cameraOutline} className="dep-upload-icon" />
                   <p className="dep-upload-texto">Toca para tomar foto o subir imagen</p>
                   <p className="dep-upload-sub">Captura el comprobante de tu transferencia</p>
@@ -512,44 +689,14 @@ const Pago: React.FC = () => {
 
             {errorDep && <p className="pago-error">{errorDep}</p>}
 
-            {/* Sin imagen todavía o analizando → botón deshabilitado */}
-            {(!imagenUrl || analizando) && (
-              <IonButton expand="block" className="btn-confirmar" disabled>
-                {analizando
-                  ? <><IonSpinner name="crescent" className="btn-spinner" /> Analizando…</>
-                  : 'Confirmar pago'
-                }
-              </IonButton>
-            )}
-
-            {/* OCR perfecto y monto coincide → confirmar directamente */}
-            {imagenUrl && !analizando && esOCRFuerte && (
-              <IonButton expand="block" className="btn-confirmar"
-                onClick={() => confirmarDeposito(false)} disabled={enviandoPago}>
-                {enviandoPago
-                  ? <><IonSpinner name="crescent" className="btn-spinner" /> Registrando pago…</>
-                  : 'Confirmar pago'
-                }
-              </IonButton>
-            )}
-
-            {/* Problema en OCR o monto incorrecto → revisión manual o WhatsApp */}
-            {tieneProblema && (
-              <div className="dep-botones-alt">
-                <IonButton expand="block" className="btn-confirmar"
-                  onClick={() => confirmarDeposito(true)} disabled={!imagenUrl || enviandoPago}>
-                  {enviandoPago
-                    ? <><IonSpinner name="crescent" className="btn-spinner" /> Enviando…</>
-                    : 'Enviar para revisión manual'
-                  }
-                </IonButton>
-                <IonButton expand="block" fill="outline" className="btn-whatsapp"
-                  onClick={() => window.open('https://api.whatsapp.com/send?phone=593980009000', '_blank')}>
-                  <IonIcon icon={logoWhatsapp} slot="start" />
-                  Contactar por WhatsApp
-                </IonButton>
-              </div>
-            )}
+            {/* Un solo botón: si el OCR validó todo, el pago entra como "Pagado";
+                si no, va igual pero a revisión ("Comprobar") — el cliente no
+                necesita elegir, solo enviar su comprobante. */}
+            <IonButton expand="block" className="btn-confirmar"
+              onClick={() => confirmarDeposito(!esOCRFuerte)}
+              disabled={!imagenUrl || analizando || enviandoPago}>
+              Enviar comprobante
+            </IonButton>
 
             <p className="pago-disclaimer">
               Tu pago será verificado y recibirás confirmación por correo electrónico.
@@ -682,6 +829,29 @@ const Pago: React.FC = () => {
                   ))}
                 </div>
               )}
+
+              {metodo === 'Duna' && (
+                <div className="duna-modo-opciones">
+                  <span className="duna-modo-label">¿Cómo quieres pagar con Deuna?</span>
+                  <div className="duna-modo-row">
+                    <div className={`duna-modo-item ${dunaModo === 'link' ? 'duna-modo-sel' : ''}`}
+                      onClick={() => setDunaModo('link')}>
+                      <IonIcon icon={linkOutline} />
+                      <span>Abrir Deuna</span>
+                    </div>
+                    <div className={`duna-modo-item ${dunaModo === 'qr' ? 'duna-modo-sel' : ''}`}
+                      onClick={() => setDunaModo('qr')}>
+                      <IonIcon icon={qrCodeOutline} />
+                      <span>Código QR</span>
+                    </div>
+                  </div>
+                  <span className="duna-modo-hint">
+                    {dunaModo === 'link'
+                      ? 'Se abre la app de Deuna en este teléfono para pagar al instante.'
+                      : 'Se genera un código QR para pagarlo desde otro teléfono. Lo podrás ver también en Compras.'}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="pago-card">
@@ -729,14 +899,98 @@ const Pago: React.FC = () => {
               </div>
             </div>
 
+            <IonButton expand="block" className="btn-confirmar"
+              onClick={() => { setError(''); setFase('resumen'); }}
+              disabled={!metodo || metodosDisponibles === null}>
+              Confirmar
+            </IonButton>
+          </div>
+        )}
+
+        {/* ─── RESUMEN (revisar antes de generar la orden) ─── */}
+        {fase === 'resumen' && (
+          <div className="pago-container">
+
+            <div className="pago-card">
+              <h3 className="pago-card-title">Tu compra</h3>
+              <p className="pago-evento-nombre">{st.nombreEvento || '—'}</p>
+              <div className="pago-fila">
+                <span className="pago-lbl">Localidad</span>
+                <span className="pago-val">{st.localidadNombre || '—'}</span>
+              </div>
+              <div className="pago-fila">
+                <span className="pago-lbl">Cantidad</span>
+                <span className="pago-val">
+                  {st.idSillas?.length
+                    ? `${st.idSillas.length} asiento${st.idSillas.length > 1 ? 's' : ''}`
+                    : `${cantidadNum} boleto${cantidadNum > 1 ? 's' : ''}`}
+                </span>
+              </div>
+              <div className="pago-fila">
+                <span className="pago-lbl">Método de pago</span>
+                <span className="pago-val">
+                  {met.label || '—'}
+                  {metodo === 'Duna' ? (esQrDuna ? ' · Código QR' : ' · Abrir Deuna') : ''}
+                </span>
+              </div>
+            </div>
+
+            <div className="pago-card">
+              <h3 className="pago-card-title">Detalle de precios</h3>
+              <div className="pago-fila">
+                <span className="pago-lbl">Subtotal ({cantidadNum} × ${precioNum.toFixed(2)})</span>
+                <span className="pago-val">${subtotal.toFixed(2)}</span>
+              </div>
+              {comisionServicio > 0 && (
+                <div className="pago-fila">
+                  <span className="pago-lbl">Servicio Em. por Boleto</span>
+                  <span className="pago-val">${comisionServicio.toFixed(2)}</span>
+                </div>
+              )}
+              {ivaImporte > 0 && (
+                <div className="pago-fila">
+                  <span className="pago-lbl">IVA ({Math.round(ivaRate * 100)}%)</span>
+                  <span className="pago-val">${ivaImporte.toFixed(2)}</span>
+                </div>
+              )}
+              <div className="pago-fila">
+                <span className="pago-lbl">Comisión Bancaria ({Math.round(met.pct * 100)}%)</span>
+                <span className="pago-val">${comisionBancaria.toFixed(2)}</span>
+              </div>
+              <div className="pago-divider" />
+              <div className="pago-fila pago-total-row">
+                <span>TOTAL A PAGAR</span>
+                <span>${total.toFixed(2)}</span>
+              </div>
+            </div>
+
+            <div className="pago-card">
+              <h3 className="pago-card-title">Datos del comprador</h3>
+              <div className="pago-fila">
+                <span className="pago-lbl">Nombre</span>
+                <span className="pago-val">{ud.nombreCompleto || ud.nombres || '—'}</span>
+              </div>
+              <div className="pago-fila">
+                <span className="pago-lbl">Cédula</span>
+                <span className="pago-val">{ud.cedula || '—'}</span>
+              </div>
+              <div className="pago-fila">
+                <span className="pago-lbl">Correo</span>
+                <span className="pago-val">{ud.email || '—'}</span>
+              </div>
+            </div>
+
             {error && <p className="pago-error">{error}</p>}
 
             <IonButton expand="block" className="btn-confirmar"
-              onClick={confirmar} disabled={cargando || !metodo}>
-              {cargando
-                ? <><IonSpinner name="crescent" className="btn-spinner" /> Procesando…</>
-                : `Confirmar y pagar  $${total.toFixed(2)}`
-              }
+              onClick={confirmar} disabled={cargando || procesandoCompra}>
+              {`Confirmar y pagar  $${total.toFixed(2)}`}
+            </IonButton>
+
+            <IonButton expand="block" fill="outline" className="btn-volver-compra"
+              onClick={() => setFase('seleccion')} disabled={cargando || procesandoCompra}>
+              <IonIcon icon={chevronBackOutline} slot="start" />
+              Volver a la compra
             </IonButton>
 
             <p className="pago-disclaimer">
@@ -746,6 +1000,43 @@ const Pago: React.FC = () => {
         )}
 
       </IonContent>
+
+      <IonActionSheet
+        isOpen={elegirOrigen}
+        header="Subir comprobante"
+        onDidDismiss={() => setElegirOrigen(false)}
+        buttons={[
+          { text: 'Tomar foto', icon: cameraOutline, handler: () => { desdeCamara('camara'); } },
+          { text: 'Elegir de la galería', icon: imagesOutline, handler: () => { desdeCamara('galeria'); } },
+          { text: 'Seleccionar archivo', icon: documentOutline, handler: () => { inputRef.current?.click(); } },
+          { text: 'Cancelar', role: 'cancel' },
+        ]}
+      />
+
+      <IonModal isOpen={verImagenTransf} onDidDismiss={() => setVerImagenTransf(false)}
+        breakpoints={[0, 1]} initialBreakpoint={1}>
+        <IonHeader>
+          <IonToolbar className="pago-toolbar">
+            <IonTitle>Datos para transferir</IonTitle>
+            <IonButtons slot="end">
+              <IonButton onClick={() => setVerImagenTransf(false)}>
+                <IonIcon icon={closeOutline} slot="icon-only" />
+              </IonButton>
+            </IonButtons>
+          </IonToolbar>
+        </IonHeader>
+        <IonContent className="pago-content" scrollY={false}>
+          <ZoomableImage src={IMAGEN_TRANSFERENCIA} alt="Datos para transferencia o depósito" />
+        </IonContent>
+      </IonModal>
+
+      {procesandoCompra && (
+        <div className="pago-carga-overlay">
+          <img src={marcaTickets} alt="T-ickets" className="pago-carga-logo" />
+          <IonSpinner name="crescent" className="pago-carga-spinner" />
+          <p key={mensajeCargaIdx} className="pago-carga-texto">{MENSAJES_CARGA[mensajeCargaIdx]}</p>
+        </div>
+      )}
     </IonPage>
   );
 };

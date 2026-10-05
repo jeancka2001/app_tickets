@@ -12,11 +12,13 @@ import {
   IonSpinner,
   IonToast,
   IonIcon,
+  IonCheckbox,
 } from '@ionic/react';
 import { useHistory } from 'react-router-dom';
 import { checkmarkCircleOutline } from 'ionicons/icons';
 import axios from 'axios';
 import { MS_LOGIN_AUTH_HEADERS } from '../utils/msLoginAuth';
+import { TerminosModal, abrirPoliticaPrivacidad } from '../components/Legal';
 import './Register.css';
 
 const Register: React.FC = () => {
@@ -27,6 +29,8 @@ const Register: React.FC = () => {
   const [cedula, setCedula]                 = useState('');
   const [movil, setMovil]                   = useState('');
   const [ciudad, setCiudad]                 = useState('');
+  const [aceptaTerminos, setAceptaTerminos] = useState(false);
+  const [verTerminos, setVerTerminos]       = useState(false);
 
   const [cargando, setCargando] = useState(false);
   const [error, setError]       = useState('');
@@ -38,6 +42,7 @@ const Register: React.FC = () => {
     if (!cedula.trim() || cedula.length < 8) return 'Ingresa una cédula válida.';
     if (!movil.trim() || movil.length < 7) return 'Ingresa un número de celular válido.';
     if (!ciudad.trim()) return 'Ingresa tu ciudad.';
+    if (!aceptaTerminos) return 'Debes aceptar los Términos y condiciones y la Política de privacidad.';
     return '';
   };
 
@@ -157,13 +162,28 @@ const Register: React.FC = () => {
                 onIonInput={(e) => setCiudad(e.detail.value!)}
               />
 
+              <IonCheckbox
+                className="legal-aceptar"
+                labelPlacement="end"
+                justify="start"
+                checked={aceptaTerminos}
+                onIonChange={(e) => setAceptaTerminos(e.detail.checked)}
+              >
+                <span className="ion-text-wrap">
+                  Acepto los{' '}
+                  <a onClick={(e) => { e.preventDefault(); e.stopPropagation(); setVerTerminos(true); }}>Términos y condiciones</a>
+                  {' '}y la{' '}
+                  <a onClick={(e) => { e.preventDefault(); e.stopPropagation(); abrirPoliticaPrivacidad(); }}>Política de privacidad</a>
+                </span>
+              </IonCheckbox>
+
               {error && <p className="register-error">{error}</p>}
 
               <IonButton
                 expand="block"
                 className="btn-register"
                 onClick={registrar}
-                disabled={cargando}>
+                disabled={cargando || !aceptaTerminos}>
                 {cargando
                   ? <><IonSpinner name="crescent" className="btn-spinner" /> Creando cuenta…</>
                   : 'Crear cuenta'
@@ -177,6 +197,8 @@ const Register: React.FC = () => {
           )}
         </div>
       </IonContent>
+
+      <TerminosModal isOpen={verTerminos} onClose={() => setVerTerminos(false)} />
 
       <IonToast
         isOpen={!!error}

@@ -17,13 +17,13 @@ import {
   IonAlert,
   IonToast,
   useIonViewWillEnter,
+  useIonViewDidEnter,
 } from '@ionic/react';
 import {
   locationOutline,
   calendarNumberOutline,
   pricetagOutline,
   closeOutline,
-  peopleOutline,
   chevronForwardOutline,
   alertCircleOutline,
   timeOutline,
@@ -36,6 +36,7 @@ import { usePendientes } from '../context/PendientesContext';
 import { MS_LOGIN_AUTH_HEADERS } from '../utils/msLoginAuth';
 import marcaTickets from '../images/MARCA_TICKETS.png';
 import EstadoError from '../components/EstadoError';
+import { consumirNoReabrirLocalidades } from '../utils/ordenCreada';
 import './Eventos.css';
 
 interface Localidad {
@@ -154,7 +155,7 @@ const MapaViewer: React.FC<{ src: string; onClose: () => void }> = ({ src, onClo
 
 const Eventos: React.FC = () => {
   const history = useHistory();
-  const { pendientesCount } = usePendientes();
+  const { pendientesCount, refreshPendientes } = usePendientes();
 
   const [eventos, setEventos] = useState<Evento[]>([]);
   const [eventosProximos, setEventosProximos] = useState<Evento[]>([]);
@@ -190,6 +191,17 @@ const Eventos: React.FC = () => {
   const reabrirEventoRef = useRef<Evento | null>(null);
 
   useIonViewWillEnter(() => {
+    refreshPendientes();
+  });
+
+  /* La ventana de localidades se reabre en DidEnter (animación de regreso
+     ya terminada), no en WillEnter: abrir el IonModal mientras la página
+     todavía está oculta/en transición lo dejaba trabado a medio abrir —
+     se veía el evento y sus localidades con la barra de pestañas debajo,
+     sin responder al toque. */
+  useIonViewDidEnter(() => {
+    /* Vuelve de una compra ya generada: se queda en la lista de eventos. */
+    if (consumirNoReabrirLocalidades()) reabrirEventoRef.current = null;
     if (reabrirEventoRef.current) {
       const ev = reabrirEventoRef.current;
       reabrirEventoRef.current = null;
@@ -274,8 +286,11 @@ const Eventos: React.FC = () => {
     setPopoverPrecios([]);
   };
 
-  const seleccionarLocalidad = (precio: Localidad) => {
-    if (pendientesCount > 0) {
+  const seleccionarLocalidad = async (precio: Localidad) => {
+    /* Se consulta en vivo (no solo el contador guardado): si la orden
+       pendiente se creó hace un momento, el contador podía estar viejo. */
+    const pendientes = await refreshPendientes();
+    if (pendientes > 0) {
       cerrarModal();
       setAlertPendiente(true);
       return;
@@ -570,11 +585,6 @@ const Eventos: React.FC = () => {
                           </IonBadge>
                         </div>
                         <span className="precio-valor">${parseFloat(precio.precio_normal).toFixed(2)}</span>
-                      </div>
-
-                      <div className="precio-disponibles">
-                        <IonIcon icon={peopleOutline} />
-                        <span>{precio.cantidad_disponible} disponibles</span>
                       </div>
 
                       {precio.mensaje_promocion ? (

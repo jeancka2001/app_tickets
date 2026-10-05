@@ -633,6 +633,113 @@
   margin: 0;
 }
 
+/* Botón secundario del resumen */
+.btn-volver-compra {
+  --border-color: #f08121;
+  --color: #f08121;
+  --border-radius: 12px;
+  font-weight: 600;
+  height: 48px;
+  margin-top: 10px;
+}
+
+/* Pantalla de carga al registrar compra/pago (mismo estilo que el login) */
+.pago-carga-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: linear-gradient(160deg, #1a1e52 0%, #1b2a4a 50%, #2d358c 100%);
+}
+.pago-carga-logo {
+  width: 130px;
+  max-width: 40vw;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.5));
+  animation: pago-carga-pulso 1.6s ease-in-out infinite;
+}
+.pago-carga-spinner { --color: #ffffff; width: 30px; height: 30px; }
+.pago-carga-texto {
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+  padding: 0 24px;
+  text-align: center;
+  animation: pago-carga-aparece 0.35s ease-out;
+}
+@keyframes pago-carga-pulso {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.06); }
+}
+@keyframes pago-carga-aparece {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Aviso "también te enviamos el link a tu correo" en la pantalla de éxito */
+.pago-aviso-correo {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #eef2ff;
+  color: #2d358c;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  text-align: left;
+}
+.pago-aviso-correo ion-icon { font-size: 1.3rem; flex-shrink: 0; margin-top: 1px; }
+.pago-aviso-correo strong { word-break: break-all; }
+
+/* Deuna: elegir link (abrir app) o código QR */
+.duna-modo-opciones { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.duna-modo-label { font-size: 0.8rem; font-weight: 700; color: #6b7a90; }
+.duna-modo-row { display: flex; gap: 8px; }
+.duna-modo-item {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  border: 1.5px solid #e0e5f0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #6b7a90;
+  cursor: pointer;
+}
+.duna-modo-item ion-icon { font-size: 1.1rem; }
+.duna-modo-sel { border-color: #2d358c; background: #eef0fb; color: #2d358c; }
+.duna-modo-hint { font-size: 0.75rem; color: #9da5b4; line-height: 1.4; }
+
+/* QR de Deuna en la pantalla de éxito y en Compras */
+.duna-qr-wrap {
+  background: #ffffff;
+  border: 1px solid #e0e5f0;
+  border-radius: 16px;
+  padding: 16px;
+}
+.duna-qr-img { display: block; width: 220px; height: 220px; max-width: 70vw; max-height: 70vw; object-fit: contain; }
+
+/* Botón "Abrir imagen" en la fase de transferencia */
+.btn-abrir-imagen {
+  --border-color: #2d358c;
+  --color: #2d358c;
+  --border-radius: 12px;
+  font-weight: 600;
+  height: 46px;
+  margin: 0 0 12px;
+}
+
 @media (prefers-color-scheme: dark) {
   .pago-content   { --background: #101624; }
 
@@ -660,6 +767,12 @@
   .pago-exito h2      { color: #e8ecf5; }
   .pago-exito p       { color: #9da5b4; }
   .pago-exito-icon    { color: #4ade80; }
+  .pago-aviso-correo  { background: #1a2035; color: #b9c3f5; }
+  .duna-modo-label    { color: #9da5b4; }
+  .btn-abrir-imagen   { --border-color: #7b8fdc; --color: #7b8fdc; }
+  .duna-modo-item     { border-color: #2a3050; color: #9da5b4; }
+  .duna-modo-sel      { border-color: #7b8fdc; background: #1e2540; color: #7b8fdc; }
+  .duna-modo-hint     { color: #6b7a90; }
 
   .dep-total-card {
     background: linear-gradient(135deg, #1a1e52 0%, #2d358c 100%);
@@ -701,4 +814,12 @@
   .bg-copiar-btn:active { background: #262e55; }
   .bg-paso          { color: #9da5b4; }
   .bg-canal-chip    { background: #1e2540; color: #7b8fdc; }
+}
+
+/* El logo de fondo (.page-watermark, fijo) va DETRÁS del contenido: sin
+   esto quedaba pintado encima de las tarjetas. */
+.pago-content .pago-container,
+.pago-content .pago-exito {
+  position: relative;
+  z-index: 1;
 }

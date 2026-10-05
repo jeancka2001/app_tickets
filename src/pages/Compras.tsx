@@ -4,14 +4,15 @@ import {
   IonIcon, IonButton, IonSpinner, IonBadge,
   IonModal, IonButtons,
   IonAlert, IonToast, useIonViewWillEnter,
-  IonItemSliding, IonItem, IonItemOptions, IonItemOption,
+  IonItemSliding, IonItem, IonItemOptions, IonItemOption, IonActionSheet,
 } from '@ionic/react';
 import {
   closeOutline, alertCircleOutline, openOutline,
   checkmarkCircleOutline, closeCircleOutline,
   refreshOutline, calendarNumberOutline, pricetagOutline,
   cameraOutline, copyOutline, checkmarkOutline, logoWhatsapp,
-  downloadOutline, receiptOutline,
+  downloadOutline, receiptOutline, qrCodeOutline, shareSocialOutline,
+  imagesOutline, documentOutline,
 } from 'ionicons/icons';
 import axios from 'axios';
 import { usePendientes } from '../context/PendientesContext';
@@ -19,6 +20,9 @@ import { generarYDescargarFactura } from '../utils/factura';
 import { MS_LOGIN_AUTH_HEADERS } from '../utils/msLoginAuth';
 import marcaTickets from '../images/MARCA_TICKETS.png';
 import EstadoError from '../components/EstadoError';
+import { qrDunaSrc, compartirQrDuna, puedeCompartirQr } from '../utils/dunaQr';
+import { obtenerImagen, type OrigenImagen } from '../utils/elegirImagen';
+import { deslizarSiNoSeVe } from '../utils/deslizarABoton';
 import './Compras.css';
 
 const API_HDR = {
@@ -129,9 +133,19 @@ const Compras: React.FC = () => {
   const [repOcr, setRepOcr]                 = useState<OcrExtracto | null>(null);
   const [repOcrError, setRepOcrError]       = useState(false);
   const [repCopiado, setRepCopiado]         = useState<string | null>(null);
+  /* Con el comprobante ya analizado, si el botón de enviar quedó debajo del
+     borde (teléfonos chicos) se desliza el modal hasta abajo. */
+  const repContentRef = useRef<HTMLIonContentElement>(null);
+  const repComprobanteListo = !!repImagenUrl && !repAnalizando;
+  useEffect(() => {
+    if (!modalReporte || !repComprobanteListo) return;
+    return deslizarSiNoSeVe(repContentRef.current, '.btn-confirmar-reporte');
+  }, [modalReporte, repComprobanteListo]);
 
   /* ── Ver orden (sin boletos) ── */
   const [modalOrden, setModalOrden] = useState(false);
+  /* QR de Deuna de una orden pendiente (se guardó en link_pago). */
+  const [qrOrden, setQrOrden] = useState<{ src: string; id: number } | null>(null);
   const ordenTarget                 = useRef<Registro | null>(null);
 
   /* ── Factura (comprobante en PDF) ── */
@@ -238,10 +252,21 @@ const Compras: React.FC = () => {
     }).catch(() => {});
   };
 
-  const handleRepImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  /* Comprobante desde cámara, galería o archivo (menú "Subir comprobante"). */
+  const [repElegirOrigen, setRepElegirOrigen] = useState(false);
+
+  const desdeCamaraRep = async (origen: OrigenImagen) => {
+    const file = await obtenerImagen(origen);
+    if (file) procesarComprobanteRep(file);
+  };
+
+  const handleRepImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
     if (reporteInputRef.current) reporteInputRef.current.value = '';
+    if (file) procesarComprobanteRep(file);
+  };
+
+  const procesarComprobanteRep = async (file: File) => {
 
     const reader = new FileReader();
     reader.onload = (ev) => setRepImagenLocal(ev.target?.result as string);
@@ -417,7 +442,15 @@ const Compras: React.FC = () => {
 
       {acciones && (
         <div className="comp-acciones">
-          {reg.link_pago ? (
+          {reg.link_pago && qrDunaSrc(reg.link_pago) ? (
+            /* QR de Deuna: es una imagen, no una página — abrirla como link
+               dejaba una pestaña en blanco. Se muestra en un modal. */
+            <IonButton size="small" className="btn-comp-pagar"
+              onClick={() => setQrOrden({ src: qrDunaSrc(reg.link_pago)!, id: reg.id })}>
+              <IonIcon icon={qrCodeOutline} slot="start" />
+              Ver QR de pago
+            </IonButton>
+          ) : reg.link_pago ? (
             <IonButton size="small" className="btn-comp-pagar"
               onClick={() => window.open(reg.link_pago!, '_blank')}>
               <IonIcon icon={openOutline} slot="start" />
@@ -544,7 +577,7 @@ const Compras: React.FC = () => {
             </IonButtons>
           </IonToolbar>
         </IonHeader>
-        <IonContent className="compras-content">
+        <IonContent className="compras-content" ref={repContentRef}>
           <div className="reporte-body">
 
             {/* Cuentas de referencia */}
@@ -594,14 +627,14 @@ const Compras: React.FC = () => {
                   <img src={repImagenLocal} alt="Comprobante" className="rep-preview-img" />
                   {!repAnalizando && (
                     <button className="rep-change-btn"
-                      onClick={() => reporteInputRef.current?.click()}>
+                      onClick={() => setRepElegirOrigen(true)}>
                       Cambiar imagen
                     </button>
                   )}
                 </div>
               ) : (
                 <div className="rep-upload-area"
-                  onClick={() => reporteInputRef.current?.click()}>
+                  onClick={() => setRepElegirOrigen(true)}>
                   <IonIcon icon={cameraOutline} className="rep-upload-icon" />
                   <p className="rep-upload-texto">Toca para tomar foto o subir imagen</p>
                   <p className="rep-upload-sub">Captura el comprobante de tu transferencia</p>
@@ -768,6 +801,52 @@ const Compras: React.FC = () => {
             );
           })()}
         </IonContent>
+      </IonModal>
+
+      <IonActionSheet
+        isOpen={repElegirOrigen}
+        header="Subir comprobante"
+        onDidDismiss={() => setRepElegirOrigen(false)}
+        buttons={[
+          { text: 'Tomar foto', icon: cameraOutline, handler: () => { desdeCamaraRep('camara'); } },
+          { text: 'Elegir de la galería', icon: imagesOutline, handler: () => { desdeCamaraRep('galeria'); } },
+          { text: 'Seleccionar archivo', icon: documentOutline, handler: () => { reporteInputRef.current?.click(); } },
+          { text: 'Cancelar', role: 'cancel' },
+        ]}
+      />
+
+      {/* ── QR de pago Deuna ── */}
+      <IonModal isOpen={!!qrOrden} onDidDismiss={() => setQrOrden(null)}
+        breakpoints={[0, 1]} initialBreakpoint={1} className="qr-orden-modal">
+        <div className="qr-orden-body">
+          <div className="qr-orden-header">
+            <span className="qr-orden-titulo">QR de pago · Orden #{qrOrden?.id}</span>
+            <IonButton fill="clear" size="small" onClick={() => setQrOrden(null)}>
+              <IonIcon icon={closeOutline} slot="icon-only" />
+            </IonButton>
+          </div>
+          {qrOrden && (
+            <div className="qr-orden-img-wrap">
+              <img src={qrOrden.src} alt="Código QR de pago Deuna" className="qr-orden-img" />
+            </div>
+          )}
+          <p className="qr-orden-texto">
+            Escanea este código con la app de Deuna o de tu banco, desde cualquier teléfono, para completar el pago.
+          </p>
+          {qrOrden && puedeCompartirQr() && (
+            <IonButton expand="block" fill="outline" className="qr-orden-compartir"
+              onClick={async () => {
+                try { await compartirQrDuna(qrOrden.src, qrOrden.id); }
+                catch (e) {
+                  if (/cancel|in progress/i.test(String((e as Error)?.message ?? e))) return;
+                  setToastColor('danger'); setToast('No se pudo compartir el código QR.');
+                }
+              }}>
+              <IonIcon icon={shareSocialOutline} slot="start" />
+              Compartir código QR
+            </IonButton>
+          )}
+        </div>
       </IonModal>
 
       {/* ── Alert Anular ── */}

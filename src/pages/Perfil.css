@@ -310,3 +310,18 @@
 .btn-logout::part(native) {
   border: 1px solid #fcd9d9;
 }
+
+/* Versión de la app (tocar 5 veces abre el diagnóstico de notificaciones) */
+.perfil-version {
+  text-align: center;
+  font-size: 0.72rem;
+  color: #9da5b4;
+  margin: 10px 0 0;
+  user-select: none;
+}
+/* Alert de diagnóstico: el token es largo, se deja romper la línea */
+.alert-diagnostico .alert-message {
+  white-space: pre-line;
+  word-break: break-all;
+  font-size: 0.8rem;
+}

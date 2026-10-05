@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { IonButton, IonIcon, IonSpinner } from '@ionic/react';
+import { IonButton, IonIcon, IonSpinner, IonToast } from '@ionic/react';
 import { fingerPrintOutline, lockClosedOutline } from 'ionicons/icons';
 import { useHistory, useLocation } from 'react-router-dom';
 import marcaTickets from '../images/MARCA_TICKETS.png';
 import { obtenerCredencialesBiometricas } from '../utils/biometricAuth';
 import { useAppLock } from '../context/AppLockContext';
+import { cerrarSesionLocal } from '../utils/bloqueoSesion';
 import './LockScreen.css';
 
 /* Rutas públicas que nunca deben quedar tapadas por el bloqueo de huella,
@@ -13,11 +14,12 @@ import './LockScreen.css';
 const RUTAS_EXENTAS = ['/asignar-asiento'];
 
 const LockScreen: React.FC = () => {
-  const { locked, unlock } = useAppLock();
+  const { locked, unlock, sesionExpirada, confirmarExpiracion } = useAppLock();
   const history = useHistory();
   const location = useLocation();
   const [verificando, setVerificando] = useState(false);
   const intentadoAuto = useRef(false);
+  const [avisoExpirada, setAvisoExpirada] = useState(false);
 
   const rutaExenta = RUTAS_EXENTAS.some((r) => location.pathname.startsWith(r));
 
@@ -36,15 +38,43 @@ const LockScreen: React.FC = () => {
   useEffect(() => {
     if (locked && !rutaExenta && !intentadoAuto.current) {
       intentadoAuto.current = true;
-      intentarHuella();
+      /* Pequeña espera: al volver de segundo plano o en arranque en frío el
+         sensor a veces aún no está listo y el primer intento falla solo. */
+      const t = setTimeout(intentarHuella, 400);
+      return () => clearTimeout(t);
     }
     if (!locked) intentadoAuto.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locked, rutaExenta]);
 
-  if (!locked || rutaExenta) return null;
+  /* Teléfonos sin huella: pasó el tiempo elegido y se cerró la sesión. */
+  useEffect(() => {
+    if (!sesionExpirada) return;
+    confirmarExpiracion();
+    if (!rutaExenta) {
+      history.replace('/home');
+      setAvisoExpirada(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sesionExpirada]);
 
+  const toastExpirada = (
+    <IonToast
+      isOpen={avisoExpirada}
+      message="Tu sesión se cerró por inactividad. Vuelve a iniciar sesión."
+      duration={3000}
+      position="top"
+      onDidDismiss={() => setAvisoExpirada(false)}
+    />
+  );
+
+  if (!locked || rutaExenta) return toastExpirada;
+
+  /* Se cierra la sesión (no solo se oculta el bloqueo): si solo se navegara
+     a /home, el botón atrás de Android devolvía al contenido sin huella.
+     Las credenciales con huella quedan guardadas para el próximo login. */
   const usarContrasena = () => {
+    cerrarSesionLocal();
     unlock();
     history.replace('/home');
   };

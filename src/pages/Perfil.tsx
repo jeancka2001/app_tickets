@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   IonContent, IonHeader, IonPage, IonTitle, IonToolbar,
   IonIcon, IonButton, IonButtons, IonItem, IonLabel,
@@ -9,7 +9,7 @@ import {
   mailOutline, callOutline, cardOutline,
   locationOutline, logOutOutline, logoWhatsapp,
   createOutline, alertCircleOutline, checkmarkCircleOutline,
-  cameraOutline, trashOutline,
+  cameraOutline, trashOutline, lockClosedOutline, chevronForwardOutline,
 } from 'ionicons/icons';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { useHistory } from 'react-router-dom';
@@ -18,6 +18,11 @@ import marcaTickets from '../images/MARCA_TICKETS.png';
 import { eliminarCredencialesBiometricas } from '../utils/biometricAuth';
 import { MS_LOGIN_AUTH_HEADERS } from '../utils/msLoginAuth';
 import { obtenerImgSuscriptor, actualizarImgSuscriptor, subirImagenPerfil } from '../utils/imgSuscriptor';
+import { LegalLinks } from '../components/Legal';
+import { App as CapApp } from '@capacitor/app';
+import { diagnosticoNotificaciones, type DiagnosticoNotificaciones } from '../utils/pushNotifications';
+import { useAppLock } from '../context/AppLockContext';
+import { borrarConfigBloqueo, etiquetaBloqueo, sinBloqueo } from '../utils/bloqueoSesion';
 import './Perfil.css';
 
 interface UserData {
@@ -37,6 +42,7 @@ const Perfil: React.FC = () => {
   const history = useHistory();
   const [user, setUser]     = useState<UserData>(getUserData);
   const inicial             = user?.nombreCompleto?.charAt(0) ?? '?';
+  const { modo, config, abrirConfig } = useAppLock();
 
   /* ── Foto de perfil ── */
   const [imgSuscriptor, setImgSuscriptor] = useState<string | null>(null);
@@ -54,14 +60,15 @@ const Perfil: React.FC = () => {
   const cambiarFotoPerfil = async () => {
     setShowFotoSheet(false);
     try {
-      const foto = await Camera.getPhoto({
+      /* sinBloqueo: abrir la cámara/galería no cuenta como salir de la app. */
+      const foto = await sinBloqueo(() => Camera.getPhoto({
         quality: 80,
         resultType: CameraResultType.Uri,
         source: CameraSource.Prompt,
         promptLabelHeader: 'Foto de perfil',
         promptLabelPhoto: 'Elegir de galería',
         promptLabelPicture: 'Tomar foto',
-      });
+      }));
       if (!foto.webPath) return;
 
       setSubiendoFoto(true);
@@ -99,6 +106,36 @@ const Perfil: React.FC = () => {
     } finally {
       setSubiendoFoto(false);
     }
+  };
+
+  /* ── Diagnóstico de notificaciones (escondido) ──
+     Tocar 5 veces la versión de abajo muestra el permiso y el token de FCM,
+     para mandar "Enviar mensaje de prueba" desde la Consola de Firebase
+     solo a este teléfono. */
+  const [version, setVersion] = useState('');
+  const [diag, setDiag] = useState<DiagnosticoNotificaciones | null>(null);
+  const toquesVersion = useRef<{ n: number; t: number }>({ n: 0, t: 0 });
+
+  useEffect(() => {
+    CapApp.getInfo().then(i => setVersion(`${i.version} (${i.build})`)).catch(() => setVersion('web'));
+  }, []);
+
+  const tocarVersion = async () => {
+    const ahora = Date.now();
+    const c = toquesVersion.current;
+    c.n = ahora - c.t < 800 ? c.n + 1 : 1;
+    c.t = ahora;
+    if (c.n >= 5) {
+      c.n = 0;
+      setDiag(await diagnosticoNotificaciones());
+    }
+  };
+
+  const copiarToken = () => {
+    if (!diag?.token) return;
+    navigator.clipboard.writeText(diag.token)
+      .then(() => { setToast('Token copiado.'); setToastColor('success'); })
+      .catch(() => { setToast('No se pudo copiar el token.'); setToastColor('danger'); });
   };
 
   /* ── Alert cerrar sesión ── */
@@ -163,6 +200,7 @@ const Perfil: React.FC = () => {
   const cerrarSesion = () => {
     localStorage.removeItem('userData');
     eliminarCredencialesBiometricas();
+    borrarConfigBloqueo();
     history.replace('/home');
   };
 
@@ -259,6 +297,16 @@ const Perfil: React.FC = () => {
         </div>
 
         <div className="perfil-soporte">
+          <div className="perfil-section-title" style={{ padding: '20px 0 8px' }}>Seguridad</div>
+          <IonItem className="perfil-item" lines="none" button detail={false} onClick={abrirConfig}>
+            <IonIcon icon={lockClosedOutline} slot="start" className="item-icon" />
+            <IonLabel>
+              <p className="item-label">{modo === 'huella' ? 'Pedir huella después de' : 'Cerrar sesión después de'}</p>
+              <h3 className="item-value">{config?.modo === modo ? etiquetaBloqueo(config) : 'Sin configurar'}</h3>
+            </IonLabel>
+            <IonIcon icon={chevronForwardOutline} slot="end" className="item-icon" />
+          </IonItem>
+
           <div className="perfil-section-title" style={{ padding: '20px 0 8px' }}>Soporte</div>
           <IonButton expand="block" className="btn-whatsapp-perfil"
             onClick={() => window.open('https://api.whatsapp.com/send?phone=593980009000', '_blank')}>
@@ -272,6 +320,10 @@ const Perfil: React.FC = () => {
             <IonIcon icon={logOutOutline} slot="start" />
             Cerrar Sesión
           </IonButton>
+          <LegalLinks />
+          {version && (
+            <p className="perfil-version" onClick={tocarVersion}>Versión {version}</p>
+          )}
         </div>
 
       </IonContent>
@@ -287,6 +339,24 @@ const Perfil: React.FC = () => {
             : []),
           { text: 'Cancelar', role: 'cancel' as const },
         ]}
+      />
+
+      <IonAlert
+        isOpen={!!diag}
+        header="Notificaciones"
+        message={diag
+          ? `Permiso: ${diag.permiso}
+
+Token: ${diag.token ?? 'todavía no registrado (inicia sesión y acepta las notificaciones)'}${diag.error ? `
+
+Error: ${diag.error}` : ''}`
+          : ''}
+        cssClass="alert-diagnostico"
+        buttons={[
+          ...(diag?.token ? [{ text: 'Copiar token', handler: copiarToken }] : []),
+          { text: 'Cerrar', role: 'cancel' },
+        ]}
+        onDidDismiss={() => setDiag(null)}
       />
 
       <IonAlert

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { IonTabs, IonTabBar, IonTabButton, IonIcon, IonLabel, IonRouterOutlet, IonBadge, createGesture } from '@ionic/react';
-import { Route, Redirect, useHistory, useLocation } from 'react-router-dom';
+import { IonTabs, IonTabBar, IonTabButton, IonIcon, IonLabel, IonRouterOutlet, IonBadge, createGesture, useIonRouter } from '@ionic/react';
+import { Route, Redirect, useLocation } from 'react-router-dom';
 import { ticketOutline, calendarOutline, personCircleOutline, receiptOutline } from 'ionicons/icons';
 import Boletos from './Boletos';
 import Eventos from './Eventos';
@@ -15,7 +15,9 @@ const ORDEN_TABS = ['/dashboard/boletos', '/dashboard/eventos', '/dashboard/comp
 
 const Dashboard: React.FC = () => {
   const { pendientesCount, refreshPendientes } = usePendientes();
-  const history = useHistory();
+  const ionRouter = useIonRouter();
+  const ionRouterRef = useRef(ionRouter);
+  ionRouterRef.current = ionRouter;
   const location = useLocation();
   const outletRef = useRef<HTMLIonRouterOutletElement>(null);
   const rutaActualRef = useRef(location.pathname);
@@ -48,12 +50,17 @@ const Dashboard: React.FC = () => {
         const siguiente = detail.deltaX < 0 ? actual + 1 : actual - 1;
         if (siguiente < 0 || siguiente >= ORDEN_TABS.length) return;
 
-        history.push(ORDEN_TABS[siguiente]);
+        /* history.push siempre anima como "avanzar" (la página entra desde
+           la derecha), así que ir a la pestaña anterior parecía ir hacia el
+           otro lado. Con la dirección explícita la animación sigue al dedo:
+           pestaña siguiente entra desde la derecha, la anterior desde la
+           izquierda. */
+        ionRouterRef.current.push(ORDEN_TABS[siguiente], siguiente > actual ? 'forward' : 'back', 'push');
       },
     });
     gesture.enable(true);
     return () => gesture.destroy();
-  }, [history]);
+  }, []);
 
   return (
     <IonTabs>

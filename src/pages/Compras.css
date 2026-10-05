@@ -450,7 +450,20 @@
 .orden-total span:first-child { color: #1a1e52; font-weight: 700; }
 .orden-total span:last-child  { color: #1a1e52; font-weight: 800; }
 
+/* Modal con el QR de pago de Deuna */
+.qr-orden-modal { --height: auto; }
+.qr-orden-body { padding: 12px 20px 28px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.qr-orden-header { width: 100%; display: flex; align-items: center; justify-content: space-between; }
+.qr-orden-titulo { font-weight: 700; color: #1a1e52; }
+.qr-orden-img-wrap { background: #ffffff; border: 1px solid #e0e5f0; border-radius: 16px; padding: 16px; }
+.qr-orden-img { display: block; width: 240px; height: 240px; max-width: 72vw; max-height: 72vw; object-fit: contain; }
+.qr-orden-texto { margin: 0; text-align: center; font-size: 0.88rem; color: #6b7a90; line-height: 1.45; }
+.qr-orden-compartir { width: 100%; --border-radius: 12px; }
+
 @media (prefers-color-scheme: dark) {
+  .qr-orden-titulo { color: #e8ecf5; }
+  .qr-orden-texto  { color: #9da5b4; }
+
   .compras-content  { --background: #101624; }
 
   .compras-section-title { color: #6b7a90; }

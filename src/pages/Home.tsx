@@ -14,6 +14,7 @@ import {
 import { fingerPrintOutline, personAddOutline, logInOutline } from 'ionicons/icons';
 import { useHistory } from 'react-router-dom';
 import marcaTickets from '../images/MARCA_TICKETS.png';
+import { LegalLinks } from '../components/Legal';
 import './Home.css';
 import axios from 'axios';
 import {
@@ -35,7 +36,7 @@ const Home: React.FC = () => {
   const [error, setError] = useState('');
   const [avisoHuella, setAvisoHuella] = useState('');
   const history = useHistory();
-  const { unlock } = useAppLock();
+  const { sesionIniciada } = useAppLock();
 
   /* ── Huella digital ──
      Nada automático: la huella solo se pide si el cliente toca el botón
@@ -70,7 +71,7 @@ const Home: React.FC = () => {
 
   const finalizarLogin = (esperarMs: number) => {
     inicializarNotificaciones();
-    unlock();
+    sesionIniciada();
     setMostrandoCarga(true);
     const espera = Math.max(esperarMs, DURACION_CARGA_MS);
     setTimeout(() => history.replace('/dashboard'), espera);
@@ -93,7 +94,10 @@ const Home: React.FC = () => {
       if (data.success == true && data.data) {
         localStorage.setItem('userData', JSON.stringify(data.data));
 
-        if (guardar && !guardadoBiometricoNoSoportado()) {
+        /* Solo se intenta guardar con huella si el teléfono realmente la
+           tiene disponible — en teléfonos sin sensor/sin huellas se entra
+           normal, sin intentar nada (antes mostraba un error de huella). */
+        if (guardar && !guardadoBiometricoNoSoportado() && (await biometriaDisponible())) {
           const yaHabiaGuardada = await hayCredencialesGuardadas();
           if (yaHabiaGuardada) {
             /* Ya hay una cuenta con huella guardada en este teléfono — no se
@@ -253,6 +257,8 @@ const Home: React.FC = () => {
               </IonButton>
             </div>
           </div>
+
+          <LegalLinks claro />
         </div>
 
         <IonToast

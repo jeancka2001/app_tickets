@@ -118,6 +118,8 @@
   padding: 10px;
   max-height: 58vh;
   border: 1px solid #d0d8e8;
+  /* El pellizco con dos dedos lo maneja usePinchZoom, no el navegador. */
+  touch-action: pan-x pan-y;
 }
 
 /* Canvas interior (recibe el zoom) */
@@ -325,4 +327,26 @@
   --border-radius: 10px; --color: #ffffff;
   --padding-start: 22px; --padding-end: 22px;
   font-weight: 700; height: 40px; margin: 0;
+}
+/* Mientras carga la asignación: mismo botón en naranja oscuro, sin
+   transparencia ni ruedita de carga — solo no responde al toque. */
+.btn-pay.button-disabled {
+  --background: #a8520c;
+  --color: rgba(255, 255, 255, 0.85);
+  opacity: 1;
+}
+
+/* Tapa la pantalla mientras se la atraviesa camino a Eventos tras una orden */
+.loc-de-largo {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: var(--ion-background-color, #ffffff);
+}
+
+/* El logo de fondo (.page-watermark, fijo) va DETRÁS del contenido
+   (mapa, asientos, cantidad): sin esto podía quedar encima al hacer zoom. */
+.loc-content > :not(.page-watermark):not(.loc-de-largo) {
+  position: relative;
+  z-index: 1;
 }

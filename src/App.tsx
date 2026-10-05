@@ -12,6 +12,7 @@ import AsignarAsiento from './pages/AsignarAsiento';
 import { PendientesProvider } from './context/PendientesContext';
 import { AppLockProvider } from './context/AppLockContext';
 import LockScreen from './components/LockScreen';
+import ConfigBloqueo from './components/ConfigBloqueo';
 import { inicializarNotificaciones } from './utils/pushNotifications';
 
 import '@ionic/react/css/core.css';
@@ -148,6 +149,7 @@ const App: React.FC = () => {
             </Route>
           </IonRouterOutlet>
           <LockScreen />
+          <ConfigBloqueo />
         </IonReactRouter>
       </PendientesProvider>
     </AppLockProvider>

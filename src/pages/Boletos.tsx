@@ -31,12 +31,13 @@ import {
   qrCodeOutline,
 } from 'ionicons/icons';
 import axios from 'axios';
-import { CapacitorHttp } from '@capacitor/core';
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
 import marcaTickets from '../images/MARCA_TICKETS.png';
 import { MS_LOGIN_AUTH_HEADERS } from '../utils/msLoginAuth';
 import EstadoError from '../components/EstadoError';
+import { sinBloqueo } from '../utils/bloqueoSesion';
+import { linkCortoBoleto } from '../utils/linkCorto';
 import './Boletos.css';
 
 interface Asiento {
@@ -228,48 +229,39 @@ const Boletos: React.FC = () => {
       const link = await obtenerLinkPdf(ticket);
       if (!link) { setErrorDescarga('No se pudo generar el PDF'); return; }
 
-      /* El PDF no vive en nuestro propio backend (a veces es otro dominio,
-         ver el reemplazo de host en obtenerLinkPdf) y ese servidor no
-         necesariamente responde con permiso CORS para el origen de la app
-         (https://localhost) — por eso "Descargar" funciona (window.open es
-         una navegación normal, no le aplica CORS) pero traer el archivo acá
-         con axios/fetch para adjuntarlo al compartir SÍ le aplica CORS y
-         fallaba en silencio. CapacitorHttp hace la petición con librerías
-         nativas (no pasa por el motor del WebView), así que no depende de
-         CORS — y de paso ya devuelve el archivo en base64, listo para
-         Filesystem, sin conversión aparte. */
-      const respuesta = await CapacitorHttp.get({
-        url: link,
-        responseType: 'arraybuffer',
-        headers: { Accept: 'application/pdf' },
-      });
-      if (respuesta.status < 200 || respuesta.status >= 300 || !respuesta.data) {
-        setErrorDescarga('No se pudo descargar el boleto. Intenta de nuevo.');
+      /* Se comparte el LINK oficial del boleto, no un archivo.
+         /ticket_pdf/... no es un PDF: es una página de TicketsWeb
+         (Suscriptores/Pdfwie.js) que decodifica los datos del boleto de la
+         propia URL, dibuja el boleto con su código QR y genera el PDF en el
+         navegador (html2canvas + jsPDF). Descargarlo desde la app devolvía
+         HTML (Content-Type text/html), no un PDF, y por eso compartir
+         fallaba. El link es el mismo que abre "Descargar" y el que llega
+         por correo: quien lo recibe ve y descarga el boleto real, con el
+         QR oficial de ingreso. */
+      /* Link corto (mismo acortador que la web), reutilizado por boleto. */
+      const linkCompartir = await linkCortoBoleto(ticket.id, link);
+      const titulo = `Boleto — ${ticket.concierto}`;
+      const texto = `Tu boleto para ${ticket.concierto}${ticket.localidad ? ` (${ticket.localidad})` : ''}. Ábrelo aquí:`;
+      if (!Capacitor.isNativePlatform()) {
+        if (navigator.share) await navigator.share({ title: titulo, text: texto, url: linkCompartir });
+        else window.open(linkCompartir, '_blank');
         return;
       }
-
-      /* "JVBER" es cómo empieza SIEMPRE un PDF real codificado en base64
-         (son los primeros bytes de la firma "%PDF-"). Si no empieza así,
-         lo que se descargó no es el PDF sino, por ejemplo, una página de
-         error o de redirección del servidor -- eso se guardaba igual como
-         si fuera un .pdf válido, y WhatsApp lo rechazaba con "el archivo
-         no es un archivo" al intentar adjuntar algo que en realidad no es
-         un PDF real. Mejor avisar acá que dejar que WhatsApp falle raro. */
-      if (!respuesta.data.startsWith('JVBER')) {
-        setErrorDescarga('El boleto no se generó correctamente. Intenta de nuevo en un momento.');
-        return;
-      }
-
-      const nombreArchivo = `boleto_${ticket.id}.pdf`;
-      await Filesystem.writeFile({ path: nombreArchivo, data: respuesta.data, directory: Directory.Cache });
-      const { uri } = await Filesystem.getUri({ path: nombreArchivo, directory: Directory.Cache });
-
-      await Share.share({
-        title: `Boleto — ${ticket.concierto}`,
+      /* sinBloqueo: ir a WhatsApp/otra app a compartir no cuenta como
+         salir de la app (no pide huella al volver). */
+      await sinBloqueo(() => Share.share({
+        title: titulo,
+        text: texto,
+        url: linkCompartir,
         dialogTitle: 'Compartir boleto',
-        files: [uri],
-      });
-    } catch {
+      }));
+    } catch (e) {
+      const mensaje = String((e as Error)?.message ?? e);
+      console.warn('[boletos] compartir falló', e);
+      /* Cerrar el menú de compartir sin elegir app rechaza con "Share
+         canceled": es una cancelación normal, no un error. */
+      if (/cancel|abort/i.test(mensaje)) return; // AbortError = cancelado en navegador
+      if (/in progress/i.test(mensaje)) return; // doble toque: ya hay un menú abierto
       setErrorDescarga('No se pudo compartir el boleto. Intenta de nuevo.');
     } finally {
       setCompartiendo(null);

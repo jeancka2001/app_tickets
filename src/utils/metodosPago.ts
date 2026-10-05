@@ -19,6 +19,10 @@ export interface MetodoPagoActivo {
   metodo: string;
   activo: boolean;
   comision_porcentaje: number;
+  /* Si en este método se cobra la comisión de emisión por boleto para el
+     evento consultado (restricción por evento+método del panel admin).
+     Sin restricción configurada el backend manda true. */
+  aplica_comision_boleto?: boolean;
 }
 
 export const obtenerMetodosPagoActivos = async (codigoEvento?: string): Promise<MetodoPagoActivo[]> => {

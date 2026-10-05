@@ -3,6 +3,12 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 
 let inicializado = false;
 
+/* Último token de FCM y último error de registro, para el diagnóstico de
+   Perfil (copiar el token y mandar "Enviar mensaje de prueba" desde la
+   Consola de Firebase solo a este teléfono). No es dato sensible. */
+const KEY_TOKEN = 'fcmToken';
+const KEY_ERROR = 'fcmError';
+
 /* Cuando la notificación push llega con la app ABIERTA, Android no la muestra
    solo por sí mismo (eso solo pasa en 2do plano/cerrada) — hay que mostrarla
    nosotros a mano con una notificación local idéntica. */
@@ -48,25 +54,44 @@ export const inicializarNotificaciones = async (): Promise<void> => {
       return;
     }
 
-    await PushNotifications.register();
-
-    PushNotifications.addListener('registration', (token) => {
+    /* Los listeners van ANTES de register(): el token puede llegar apenas
+       se registra y, si nadie escucha todavía, se pierde. */
+    await PushNotifications.addListener('registration', (token) => {
       console.log('[push] dispositivo registrado en FCM, token:', token.value);
+      try { localStorage.setItem(KEY_TOKEN, token.value); } catch { /* sin storage */ }
     });
 
-    PushNotifications.addListener('registrationError', (error) => {
+    await PushNotifications.addListener('registrationError', (error) => {
       console.warn('[push] error al registrar el dispositivo', error);
+      try { localStorage.setItem(KEY_ERROR, JSON.stringify(error)); } catch { /* sin storage */ }
     });
 
-    PushNotifications.addListener('pushNotificationReceived', (notification) => {
+    await PushNotifications.addListener('pushNotificationReceived', (notification) => {
       console.log('[push] notificación recibida en primer plano', notification);
       mostrarComoLocal(notification);
     });
 
-    PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+    await PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
       console.log('[push] el usuario tocó la notificación', action.notification);
     });
+
+    await PushNotifications.register();
   } catch (e) {
     console.warn('[push] no se pudo inicializar notificaciones', e);
   }
+};
+
+export interface DiagnosticoNotificaciones {
+  permiso: string;
+  token: string | null;
+  error: string | null;
+}
+
+export const diagnosticoNotificaciones = async (): Promise<DiagnosticoNotificaciones> => {
+  let permiso = 'desconocido';
+  try { permiso = (await PushNotifications.checkPermissions()).receive; } catch { permiso = 'no disponible (solo en la app instalada)'; }
+  let token: string | null = null;
+  let error: string | null = null;
+  try { token = localStorage.getItem(KEY_TOKEN); error = localStorage.getItem(KEY_ERROR); } catch { /* sin storage */ }
+  return { permiso, token, error };
 };

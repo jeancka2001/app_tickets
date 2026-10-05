@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import {
   IonContent, IonHeader, IonPage, IonTitle, IonToolbar,
   IonButtons, IonIcon, IonButton, IonSpinner, IonAlert,
-  IonText, IonToast, IonModal, useIonViewWillLeave, useIonViewWillEnter,
+  IonText, IonToast, IonModal, useIonViewWillLeave, useIonViewWillEnter, useIonViewDidEnter,
 } from '@ionic/react';
 import { useParams, useLocation, useHistory } from 'react-router-dom';
 import { addOutline, removeOutline, cartOutline, chevronBackOutline, gridOutline, closeOutline, timeOutline } from 'ionicons/icons';
@@ -10,6 +10,9 @@ import axios from 'axios';
 import { obtenerConfiguracionLocalidad, obtenerMapaLocalidad, claseAlineacion, enOrdenVisual } from '../utils/localidadConfig';
 import { MS_LOGIN_AUTH_HEADERS } from '../utils/msLoginAuth';
 import ZoomableImage from '../components/ZoomableImage';
+import marcaTickets from '../images/MARCA_TICKETS.png';
+import { usePinchZoom, ZOOM_MAX, ZOOM_MIN } from '../utils/usePinchZoom';
+import { olvidarOrdenCreada, consumirVolverAEventos, marcarNoReabrirLocalidades } from '../utils/ordenCreada';
 import './Localidad.css';
 
 const MAX_SEL = 10;
@@ -119,6 +122,13 @@ const Localidad: React.FC = () => {
   const [imagenBloques, setImagenBloques] = useState<string | null>(null);
   const [showBloques, setShowBloques] = useState(false);
   const [segundosRestantes, setSegundosRestantes] = useState(TIEMPO_SELECCION_SEG);
+  /* Correlativo: hay un +/− esperando respuesta del servidor. */
+  const [actualizandoCant, setActualizandoCant] = useState(false);
+  const mapScrollRef = useRef<HTMLDivElement>(null);
+  /* De paso hacia Eventos tras generar la orden (ver utils/ordenCreada.ts). */
+  const [deLargo, setDeLargo] = useState(false);
+  const deLargoRef = useRef(false);
+  const yaEntroRef = useRef(false);
 
   /* refs para closures en useIonViewWillLeave */
   const selRef        = useRef<SillaItem[]>([]);
@@ -288,9 +298,29 @@ const Localidad: React.FC = () => {
   /* Al volver a la página: resetear flag de pago, recargar estado real de
      asientos y arrancar el temporizador de 3 min + el refresco en vivo. */
   useIonViewWillEnter(() => {
+    if (!yaEntroRef.current) {
+      /* Primera vez: es una compra nueva, se descartan marcas viejas. */
+      yaEntroRef.current = true;
+      olvidarOrdenCreada();
+    } else if (consumirVolverAEventos()) {
+      /* Se volvió aquí desde el pago con la orden YA generada: no se
+         recarga, no arranca el temporizador y pagandoRef sigue en true
+         para que al salir NO se liberen los asientos (son de la orden). */
+      deLargoRef.current = true;
+      setDeLargo(true);
+      marcarNoReabrirLocalidades();
+      return;
+    }
     pagandoRef.current = false;
     cargarLocalidad(true);
     iniciarTemporizadores();
+  });
+
+  /* El segundo paso atrás recién con la animación terminada. */
+  useIonViewDidEnter(() => {
+    if (!deLargoRef.current) return;
+    deLargoRef.current = false;
+    history.goBack();
   });
 
   /* ── Liberar asientos al salir (a menos que el usuario vaya a pagar) ── */
@@ -412,9 +442,11 @@ const Localidad: React.FC = () => {
     const next = cantidad + delta;
     if (next < 1 || next > max) return;
 
+    if (actualizandoCant) return;
     const ud  = getUserData();
     const mas: 'mas' | 'menos' = delta === 1 ? 'mas' : 'menos';
     setCantidad(next);
+    setActualizandoCant(true);
 
     try {
       await axios.post(
@@ -434,6 +466,8 @@ const Localidad: React.FC = () => {
     } catch {
       setCantidad(cantidad);
       setToast('Error al actualizar la reserva. Intenta de nuevo.');
+    } finally {
+      setActualizandoCant(false);
     }
   };
 
@@ -456,8 +490,19 @@ const Localidad: React.FC = () => {
   const cantCarrito  = tipo === 'correlativo' ? cantidad : sel.length;
   const totalCarrito = cantCarrito * precio;
 
+  const esMapa = tipo === 'fila' || tipo === 'mesa';
+  usePinchZoom(mapScrollRef, zoom, setZoom, esMapa && !cargando && !!localidad);
+
+  /* "Pagar" solo cuando la asignación terminó de cargar (mapa de mesa/fila
+     o selector de cantidad correlativo) y no queda ninguna reserva/cambio
+     de cantidad esperando respuesta — antes en correlativo el botón salía
+     antes de que cargaran los +/−, y se podía pagar a medias. */
+  const listoParaPagar = !cargando && !!localidad && procesando.size === 0 && !actualizandoCant;
+
   return (
     <IonPage>
+      {/* De paso hacia Eventos: no se muestra la selección ya comprada. */}
+      {deLargo && <div className="loc-de-largo" />}
       <IonHeader>
         <IonToolbar className="loc-toolbar">
           <IonButtons slot="start">
@@ -470,6 +515,9 @@ const Localidad: React.FC = () => {
       </IonHeader>
 
       <IonContent className="loc-content">
+        <div aria-hidden="true" className="page-watermark">
+          <img src={marcaTickets} alt="" />
+        </div>
 
         <div className={`temporizador-chip ${segundosRestantes <= 30 ? 'temporizador-critico' : ''}`}>
           <IonIcon icon={timeOutline} />
@@ -508,11 +556,11 @@ const Localidad: React.FC = () => {
               <div className="corr-view">
                 <p className="corr-desc">Boletos asignados automáticamente. Máx. {MAX_SEL}.</p>
                 <div className="qty-row">
-                  <button className="qty-btn" onClick={() => cambiarCantidad(-1)}>
+                  <button className="qty-btn" onClick={() => cambiarCantidad(-1)} disabled={actualizandoCant}>
                     <IonIcon icon={removeOutline} />
                   </button>
-                  <span className="qty-num">{cantidad}</span>
-                  <button className="qty-btn" onClick={() => cambiarCantidad(1)}>
+                  <span className="qty-num">{actualizandoCant ? <IonSpinner name="dots" /> : cantidad}</span>
+                  <button className="qty-btn" onClick={() => cambiarCantidad(1)} disabled={actualizandoCant}>
                     <IonIcon icon={addOutline} />
                   </button>
                 </div>
@@ -534,9 +582,9 @@ const Localidad: React.FC = () => {
                     <span className="leg l-sel">Seleccionada</span>
                   </div>
                   <div className="zoom-bar">
-                    <button className="z-btn" onClick={() => setZoom(z => Math.max(0.4, +(z-0.15).toFixed(2)))}>−</button>
+                    <button className="z-btn" onClick={() => setZoom(z => Math.max(ZOOM_MIN, +(z-0.15).toFixed(2)))}>−</button>
                     <span className="z-pct">{Math.round(zoom * 100)}%</span>
-                    <button className="z-btn" onClick={() => setZoom(z => Math.min(3, +(z+0.15).toFixed(2)))}>+</button>
+                    <button className="z-btn" onClick={() => setZoom(z => Math.min(ZOOM_MAX, +(z+0.15).toFixed(2)))}>+</button>
                   </div>
                 </div>
 
@@ -544,7 +592,7 @@ const Localidad: React.FC = () => {
                   <p className="max-warn">Máximo {MAX_SEL} asientos por compra</p>
                 )}
 
-                <div className="map-scroll">
+                <div className="map-scroll" ref={mapScrollRef}>
                   {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                   <div className="map-canvas" style={{ zoom } as any}>
 
@@ -639,7 +687,8 @@ const Localidad: React.FC = () => {
               <span className="cart-t">${totalCarrito.toFixed(2)}</span>
             </div>
           </div>
-          <IonButton className="btn-pay" onClick={() => {
+          <IonButton className="btn-pay" disabled={!listoParaPagar} onClick={() => {
+            if (!listoParaPagar) return;
             pagandoRef.current = true;
             history.push('/pago', {
               idLocalidad:     id,
