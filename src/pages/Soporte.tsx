@@ -10,7 +10,7 @@ import marcaTickets from '../images/MARCA_TICKETS.png';
 import { useChats } from '../context/ChatsContext';
 import { FAQ, type Pregunta } from '../utils/faqChat';
 import {
-  AVISO_PACIENCIA, CATEGORIAS, MAX_ABIERTOS, WHATSAPP, chatIniciar, cuando, guardarChat, mensajeError, sesionActual, sinLeer, terminado,
+  AVISO_PACIENCIA, CATEGORIAS, MAX_ABIERTOS, WHATSAPP, chatIniciar, cuando, esNovedad, guardarChat, mensajeError, sesionActual, sinLeer, terminado,
   type ChatGuardado,
 } from '../utils/soporteChat';
 import './Soporte.css';
@@ -27,9 +27,10 @@ const Soporte: React.FC = () => {
 
   useIonViewWillEnter(() => { sincronizar(); });
 
-  const pendientes = chats.filter((c) => !terminado(resumen[c.id]?.estado));
-  const resueltos = chats.filter((c) => terminado(resumen[c.id]?.estado));
-  const lleno = pendientes.length >= MAX_ABIERTOS;
+  // Arriba: los abiertos y los avisos recientes sin leer (aunque ya vengan resueltos)
+  const pendientes = chats.filter((c) => !terminado(resumen[c.id]?.estado) || esNovedad(c, resumen[c.id]));
+  const resueltos = chats.filter((c) => !pendientes.includes(c));
+  const lleno = chats.filter((c) => !terminado(resumen[c.id]?.estado)).length >= MAX_ABIERTOS;
 
   const abrirNuevo = (cat = 'pago', texto = '') => { setCategoria(cat); setMensaje(texto); setError(''); setNuevo(true); };
 
@@ -106,7 +107,7 @@ const Soporte: React.FC = () => {
           {lleno && <p className="sop-ayuda">Tienes {MAX_ABIERTOS} chats abiertos. Continúa uno de ellos.</p>}
 
           {!chats.length && <p className="sop-ayuda">Aún no tienes conversaciones. Escríbenos y te respondemos aquí y en la página.</p>}
-          {pendientes.length > 0 && <h2 className="sop-titulo">Mis chats</h2>}
+          {pendientes.length > 0 && <h2 className="sop-titulo">Mis chats y avisos</h2>}
           {pendientes.map(tarjeta)}
           {resueltos.length > 0 && (
             <>

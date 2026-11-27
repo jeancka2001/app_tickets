@@ -1,7 +1,10 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useHistory, useLocation } from 'react-router-dom';
+import { IonToast } from '@ionic/react';
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import {
-  chatPendientes, chatResumen, guardarChat, leerChats, olvidarChat, sesionActual, sinLeer,
+  chatPendientes, chatResumen, guardarChat, leerChats, olvidarChat, porNotificar, sesionActual, sinLeer,
   type ChatGuardado, type ResumenChat,
 } from '../utils/soporteChat';
 
@@ -22,8 +25,23 @@ const Contexto = createContext<ChatsCtx>({
 
 const misChats = () => { const s = sesionActual(); return s ? leerChats(s.cedula) : []; };
 
+// Notificación del teléfono (solo en la app instalada y si dio permiso); el aviso dentro de la app sale siempre
+const notificarEnTelefono = async (id: number, texto: string) => {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    let permiso = await LocalNotifications.checkPermissions();
+    if (permiso.display !== 'granted') permiso = await LocalNotifications.requestPermissions();
+    if (permiso.display !== 'granted') return;
+    await LocalNotifications.schedule({ notifications: [{ id: id % 2147483647, title: 'T-ickets', body: texto, extra: { chat: id } }] });
+  } catch { /* sin notificaciones */ }
+};
+
 export const ChatsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  useLocation(); // al iniciar o cerrar sesión cambia la ruta: así se vuelve a leer la sesión
+  const { pathname } = useLocation(); // al iniciar o cerrar sesión cambia la ruta: así se vuelve a leer la sesión
+  const history = useHistory();
+  const ruta = useRef(pathname);
+  ruta.current = pathname;
+  const [aviso, setAviso] = useState<{ id: number; texto: string } | null>(null);
   const cedula = sesionActual()?.cedula ?? '';
   const [chats, setChats] = useState<ChatGuardado[]>(misChats);
   const [resumen, setResumen] = useState<Record<number, ResumenChat>>({});
@@ -41,6 +59,9 @@ export const ChatsProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       (r.chats || []).forEach((c: ResumenChat) => { if (c.valido) porId[c.id] = c; else olvidarChat(c.id); });
       setResumen(porId);
       setChats(misChats());
+      porNotificar(misChats(), porId)
+        .filter((n) => ruta.current !== `/chat/${n.id}`)
+        .forEach((n) => { setAviso(n); notificarEnTelefono(n.id, n.texto); });
     } catch { /* sin conexión: se reintenta */ }
   }, []);
 
@@ -69,9 +90,25 @@ export const ChatsProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => { window.clearInterval(a); window.clearInterval(b); document.removeEventListener('visibilitychange', alVolver); };
   }, [cedula, actualizar, sincronizar]);
 
+  // Tocar la notificación del teléfono abre su conversación
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return undefined;
+    const sub = LocalNotifications.addListener('localNotificationActionPerformed', (a) => {
+      const id = a.notification.extra?.chat;
+      if (id) history.push(`/chat/${id}`);
+    });
+    return () => { sub.then((h) => h.remove()); };
+  }, [history]);
+
   const nuevos = chats.filter((c) => sinLeer(c, resumen[c.id])).length;
 
-  return <Contexto.Provider value={{ chats, resumen, nuevos, actualizar, sincronizar, releer }}>{children}</Contexto.Provider>;
+  return (
+    <Contexto.Provider value={{ chats, resumen, nuevos, actualizar, sincronizar, releer }}>
+      {children}
+      <IonToast isOpen={!!aviso} header="Soporte T-ickets" message={aviso?.texto} position="top" duration={7000} onDidDismiss={() => setAviso(null)}
+        buttons={[{ text: 'Ver', handler: () => { if (aviso) history.push(`/chat/${aviso.id}`); } }, { text: 'Cerrar', role: 'cancel' }]} />
+    </Contexto.Provider>
+  );
 };
 
 export const useChats = () => useContext(Contexto);

@@ -74,6 +74,21 @@ export const marcarVisto = (id: number, visto: number): boolean => {
 export const terminado = (estado?: string) => estado === 'Resuelto' || estado === 'Cerrado';
 export const sinLeer = (c: ChatGuardado, r?: ResumenChat) => !!r && r.ultimo_equipo_id > (c.visto || 0);
 
+/* ── Novedades ── un mensaje del equipo sin leer y reciente (p. ej. el aviso de pago aprobado o de devolución, que llega ya resuelto) */
+const DIAS_AVISO = 7;
+export const esNovedad = (c: ChatGuardado, r?: ResumenChat) => sinLeer(c, r) && Date.now() - new Date(r!.ultimo_en).getTime() < DIAS_AVISO * 86400000;
+
+// Devuelve las novedades que todavía no se notificaron y las marca como notificadas (una notificación por mensaje)
+const CLAVE_AVISADO = 'tickets_soporte_avisado';
+export const porNotificar = (chats: ChatGuardado[], resumen: Record<number, ResumenChat>) => {
+  let hechos: Record<string, number> = {};
+  try { hechos = JSON.parse(localStorage.getItem(CLAVE_AVISADO) || '{}') || {}; } catch { /* se empieza de cero */ }
+  const nuevos = chats.filter((c) => esNovedad(c, resumen[c.id]) && resumen[c.id].ultimo_equipo_id > (hechos[c.id] || 0));
+  nuevos.forEach((c) => { hechos[c.id] = resumen[c.id].ultimo_equipo_id; });
+  if (nuevos.length) { try { localStorage.setItem(CLAVE_AVISADO, JSON.stringify(hechos)); } catch { /* sin almacenamiento */ } }
+  return nuevos.map((c) => ({ id: c.id, texto: resumen[c.id].ultimo_texto }));
+};
+
 /* ── Fechas (hora de Ecuador) ── */
 const ZONA = 'America/Guayaquil';
 const fecha = (v: string) => { const d = new Date(v); return Number.isNaN(d.getTime()) ? null : d; };

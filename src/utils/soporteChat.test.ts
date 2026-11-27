@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { guardarChat, leerChats, marcarVisto, partesConEnlaces, rutaEnApp, sesionActual, sinLeer } from './soporteChat';
+import { guardarChat, leerChats, marcarVisto, partesConEnlaces, porNotificar, rutaEnApp, sesionActual, sinLeer } from './soporteChat';
 
 beforeEach(() => localStorage.clear());
 
@@ -19,6 +19,15 @@ describe('chat de soporte', () => {
     expect(marcarVisto(1, 9)).toBe(true);
     expect(marcarVisto(1, 9)).toBe(false);
     expect(sinLeer(leerChats('A')[0], resumen)).toBe(false);
+  });
+
+  it('notifica una sola vez cada mensaje reciente sin leer', () => {
+    guardarChat({ id: 3, codigo: 'TS00003', token: 't' }, 'A');
+    const r = { 3: { ultimo_equipo_id: 4, ultimo_texto: 'Pago aprobado', ultimo_en: new Date().toISOString() } } as never;
+    expect(porNotificar(leerChats('A'), r)).toEqual([{ id: 3, texto: 'Pago aprobado' }]);
+    expect(porNotificar(leerChats('A'), r)).toEqual([]);
+    const viejo = { 3: { ultimo_equipo_id: 9, ultimo_texto: 'x', ultimo_en: '2020-01-01T00:00:00Z' } } as never;
+    expect(porNotificar(leerChats('A'), viejo)).toEqual([]);
   });
 
   it('abre dentro de la app los enlaces de compra y de asientos', () => {
