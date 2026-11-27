@@ -1,20 +1,23 @@
 import { useEffect, useRef } from 'react';
 import { IonTabs, IonTabBar, IonTabButton, IonIcon, IonLabel, IonRouterOutlet, IonBadge, createGesture, useIonRouter } from '@ionic/react';
 import { Route, Redirect, useLocation } from 'react-router-dom';
-import { ticketOutline, calendarOutline, personCircleOutline, receiptOutline } from 'ionicons/icons';
+import { ticketOutline, calendarOutline, personCircleOutline, receiptOutline, chatbubblesOutline } from 'ionicons/icons';
 import Boletos from './Boletos';
 import Eventos from './Eventos';
 import Perfil from './Perfil';
 import Compras from './Compras';
+import Soporte from './Soporte';
+import { useChats } from '../context/ChatsContext';
 import { usePendientes } from '../context/PendientesContext';
 import './Dashboard.css';
 
 /* Mismo orden que los botones de la barra de abajo — desliza a la
    izquierda = pestaña siguiente, a la derecha = pestaña anterior. */
-const ORDEN_TABS = ['/dashboard/boletos', '/dashboard/eventos', '/dashboard/compras', '/dashboard/perfil'];
+const ORDEN_TABS = ['/dashboard/boletos', '/dashboard/eventos', '/dashboard/compras', '/dashboard/soporte', '/dashboard/perfil'];
 
 const Dashboard: React.FC = () => {
   const { pendientesCount, refreshPendientes } = usePendientes();
+  const { nuevos: chatsNuevos } = useChats();
   const ionRouter = useIonRouter();
   const ionRouterRef = useRef(ionRouter);
   ionRouterRef.current = ionRouter;
@@ -68,6 +71,7 @@ const Dashboard: React.FC = () => {
         <Route exact path="/dashboard/boletos"  component={Boletos}  />
         <Route exact path="/dashboard/eventos"  component={Eventos}  />
         <Route exact path="/dashboard/compras"  component={Compras}  />
+        <Route exact path="/dashboard/soporte"  component={Soporte}  />
         <Route exact path="/dashboard/perfil"   component={Perfil}   />
         <Route exact path="/dashboard">
           <Redirect to="/dashboard/eventos" />
@@ -91,6 +95,14 @@ const Dashboard: React.FC = () => {
             <IonBadge color="danger" className="tab-badge">{pendientesCount}</IonBadge>
           )}
           <IonLabel>Compras</IonLabel>
+        </IonTabButton>
+
+        <IonTabButton tab="soporte" href="/dashboard/soporte">
+          <IonIcon icon={chatbubblesOutline} />
+          {chatsNuevos > 0 && (
+            <IonBadge color="danger" className="tab-badge">{chatsNuevos}</IonBadge>
+          )}
+          <IonLabel>Soporte</IonLabel>
         </IonTabButton>
 
         <IonTabButton tab="perfil" href="/dashboard/perfil">

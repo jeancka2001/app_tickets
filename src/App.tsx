@@ -9,6 +9,8 @@ import Dashboard from './pages/Dashboard';
 import Localidad from './pages/Localidad';
 import Pago from './pages/Pago';
 import AsignarAsiento from './pages/AsignarAsiento';
+import ChatSoporte from './pages/ChatSoporte';
+import { ChatsProvider } from './context/ChatsContext';
 import { PendientesProvider } from './context/PendientesContext';
 import { AppLockProvider } from './context/AppLockContext';
 import LockScreen from './components/LockScreen';
@@ -135,6 +137,7 @@ const App: React.FC = () => {
     <AppLockProvider>
       <PendientesProvider>
         <IonReactRouter>
+         <ChatsProvider>
           <CapacitorUrlHandler />
           <IonRouterOutlet>
             <Route exact path="/home"><Home /></Route>
@@ -142,6 +145,7 @@ const App: React.FC = () => {
             <Route path="/dashboard" render={() => <Dashboard />} />
             <Route path="/localidad/:id" component={Localidad} />
             <Route path="/pago" component={Pago} />
+            <Route exact path="/chat/:id" component={ChatSoporte} />
             <Route path="/evento/:codigo" component={EventoDeepLink} />
             <Route path="/asignar-asiento/:cedula/:token" component={AsignarAsiento} />
             <Route exact path="/">
@@ -150,6 +154,7 @@ const App: React.FC = () => {
           </IonRouterOutlet>
           <LockScreen />
           <ConfigBloqueo />
+         </ChatsProvider>
         </IonReactRouter>
       </PendientesProvider>
     </AppLockProvider>

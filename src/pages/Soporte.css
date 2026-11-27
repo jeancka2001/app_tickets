@@ -1,0 +1,60 @@
+.sop-toolbar { --background: #2d358c; --color: #ffffff; --border-color: transparent; }
+.sop-toolbar ion-back-button, .sop-toolbar ion-button { --color: #ffffff; }
+.sop-content {
+  --background: #f4f6fb;
+  --sop-tarjeta: #ffffff; --sop-texto: #1a1e52; --sop-suave: #5b6780; --sop-marca: #2d358c;
+}
+.sop-cuerpo { display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 28px; }
+.sop-boton { --background: #2d358c; }
+.sop-titulo { margin: 12px 0 0; font-size: 0.95rem; font-weight: 700; color: var(--sop-texto); }
+.sop-ayuda { margin: 4px 0; font-size: 0.8rem; text-align: center; color: var(--sop-suave); }
+.sop-error { margin: 0; padding: 8px 12px; font-size: 0.8rem; color: #8a1c1c; background: #fdecec; border-radius: 8px; }
+.sop-paciencia { margin: 0; padding: 8px 12px; font-size: 0.76rem; line-height: 1.4; color: #7a5200; background: #fff6d6; border-radius: 8px; }
+
+.sop-chat { position: relative; display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 12px; text-align: left; font: inherit; color: var(--sop-texto); background: var(--sop-tarjeta); border: 1px solid transparent; border-radius: 12px; box-shadow: 0 2px 10px rgba(45, 53, 140, 0.07); }
+.sop-chat-nuevo { border-color: #eb445a; }
+.sop-chat-cab, .sop-chat-pie { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.sop-chat-cab strong { font-size: 0.9rem; }
+.sop-chat-msj { font-size: 0.8rem; color: var(--sop-suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sop-chat-pie { font-size: 0.7rem; color: var(--sop-suave); }
+.sop-etq { font-style: normal; font-size: 0.66rem; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: #e6e9fb; color: #2d358c; }
+.sop-etq-proc { background: #fff0cc; color: #7a5200; }
+.sop-etq-fin { background: #dcf5e4; color: #14662e; }
+.sop-punto { position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%; background: #eb445a; }
+
+.sop-faq ion-item { --background: var(--sop-tarjeta); --color: var(--sop-texto); font-size: 0.86rem; font-weight: 600; }
+.sop-faq ion-label { color: var(--sop-texto) !important; }
+.sop-respuesta { padding: 4px 14px 12px; background: var(--sop-tarjeta); color: var(--sop-suave); font-size: 0.82rem; line-height: 1.45; }
+
+.sop-cab-titulo { display: block; font-size: 0.98rem; }
+.sop-cab-sub { display: block; font-size: 0.68rem; font-weight: 400; opacity: 0.85; overflow: hidden; text-overflow: ellipsis; }
+.sop-mensajes { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.sop-centro { display: flex; justify-content: center; padding: 20px; }
+.sop-grupo { display: flex; flex-direction: column; gap: 8px; }
+.sop-dia { align-self: center; font-size: 0.7rem; color: var(--sop-suave); }
+.sop-burbuja { max-width: 82%; padding: 8px 11px; border-radius: 14px; font-size: 0.88rem; line-height: 1.4; user-select: text; }
+.sop-burbuja p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sop-burbuja img { display: block; max-width: 100%; max-height: 260px; border-radius: 10px; margin-bottom: 4px; }
+.sop-burbuja time { display: block; margin-top: 3px; font-size: 0.64rem; text-align: right; opacity: 0.65; }
+.sop-yo { align-self: flex-end; background: #2d358c; color: #ffffff; border-bottom-right-radius: 4px; }
+.sop-ellos { align-self: flex-start; background: var(--sop-tarjeta); color: var(--sop-texto); border-bottom-left-radius: 4px; }
+.sop-pendiente { opacity: 0.6; }
+.sop-autor { display: block; font-size: 0.68rem; font-weight: 700; opacity: 0.7; }
+.sop-enlace { display: inline; padding: 0; font: inherit; font-weight: 700; color: inherit; background: none; text-align: left; text-decoration: underline; overflow-wrap: anywhere; }
+
+.sop-pie { background: #ffffff; padding-bottom: env(safe-area-inset-bottom); }
+.sop-previa { display: flex; align-items: center; gap: 10px; padding: 8px 12px 0; font-size: 0.8rem; }
+.sop-previa img { width: 52px; height: 52px; object-fit: cover; border-radius: 8px; }
+.sop-previa ion-button { margin-left: auto; }
+.sop-redactar { display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px; }
+.sop-redactar ion-textarea { flex: 1; min-height: 40px; max-height: 120px; overflow-y: auto; --padding-start: 12px; --padding-end: 12px; background: #eef0f8; border-radius: 18px; }
+.sop-enviar { --background: #2d358c; --border-radius: 50%; --padding-start: 10px; --padding-end: 10px; }
+
+@media (prefers-color-scheme: dark) {
+  .sop-content { --background: #101624; --sop-tarjeta: #1e2540; --sop-texto: #e8ecf5; --sop-suave: #9da5b4; }
+  .sop-paciencia { color: #ffd873; background: #3a2f10; }
+  .sop-error { color: #ffb4b4; background: #3b1a1f; }
+  .sop-pie { background: #161c2e; }
+  .sop-redactar ion-textarea { background: #232b45; }
+  .sop-redactar ion-button:not(.sop-enviar) { --color: #8090e0; }
+}
