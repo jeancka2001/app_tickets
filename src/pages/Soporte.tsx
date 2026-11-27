@@ -4,13 +4,13 @@ import {
   IonPage, IonRefresher, IonRefresherContent, IonSelect, IonSelectOption, IonSpinner, IonTextarea, IonTitle, IonToolbar,
   useIonViewWillEnter,
 } from '@ionic/react';
-import { addOutline, logoWhatsapp } from 'ionicons/icons';
+import { addOutline } from 'ionicons/icons';
 import { useHistory } from 'react-router-dom';
 import marcaTickets from '../images/MARCA_TICKETS.png';
 import { useChats } from '../context/ChatsContext';
 import { FAQ, type Pregunta } from '../utils/faqChat';
 import {
-  AVISO_PACIENCIA, CATEGORIAS, MAX_ABIERTOS, WHATSAPP, chatIniciar, cuando, esNovedad, guardarChat, mensajeError, sesionActual, sinLeer, terminado,
+  AVISO_PACIENCIA, CATEGORIAS, MAX_ABIERTOS, chatIniciar, cuando, esNovedad, guardarChat, mensajeError, sesionActual, sinLeer, terminado,
   type ChatGuardado,
 } from '../utils/soporteChat';
 import './Soporte.css';
@@ -120,10 +120,6 @@ const Soporte: React.FC = () => {
 
           <h2 className="sop-titulo">Preguntas frecuentes</h2>
           <IonAccordionGroup className="sop-faq">{FAQ.map(pregunta)}</IonAccordionGroup>
-
-          <IonButton expand="block" fill="outline" color="success" href={WHATSAPP} target="_blank">
-            <IonIcon icon={logoWhatsapp} slot="start" /> Prefiero WhatsApp
-          </IonButton>
         </div>
       </IonContent>
 

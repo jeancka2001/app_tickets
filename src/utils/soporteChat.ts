@@ -9,7 +9,6 @@ const cfg = (timeout = 20000) => ({ headers: { ...MS_LOGIN_AUTH_HEADERS, 'Conten
 
 export const MAX_ABIERTOS = 5;
 export const AVISO_PACIENCIA = 'La lectura y respuesta de tu chat dependen de la disponibilidad del personal. Ten paciencia: te contestamos en cuanto nos sea posible.';
-export const WHATSAPP = 'https://api.whatsapp.com/send?phone=593980009000&text=Necesito%20ayuda%20con%20mi%20compra%20(vengo%20desde%20la%20app).';
 export const CATEGORIAS: [string, string][] = [['pago', 'Pago o compra'], ['boletos', 'Boletos / entradas'], ['evento', 'Un evento'], ['otro', 'Otro tema']];
 
 export interface Sesion { cedula: string; nombre: string; email: string; telefono: string }
