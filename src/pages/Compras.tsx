@@ -740,7 +740,7 @@ const Compras: React.FC = () => {
                     }
                   </IonButton>
                   <IonButton expand="block" fill="outline" className="btn-rep-whatsapp"
-                    onClick={() => window.open('https://api.whatsapp.com/send?phone=593980009000', '_blank')}>
+                    onClick={() => window.open('https://api.whatsapp.com/send?phone=593999070572', '_blank')}>
                     <IonIcon icon={logoWhatsapp} slot="start" />
                     Contactar por WhatsApp
                   </IonButton>

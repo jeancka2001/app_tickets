@@ -103,7 +103,7 @@ const METODOS_CONFIGURABLES: { key: string; configMetodo: string; label: string;
    "Abrir imagen" en la fase de depósito). */
 const IMAGEN_TRANSFERENCIA = 'https://inbox.send.ec/api/upload?file=image/whatsapp-image-1790696998196.jpg';
 
-const WHATSAPP_SOPORTE = 'https://api.whatsapp.com/send?phone=593980009000';
+const WHATSAPP_SOPORTE = 'https://api.whatsapp.com/send?phone=593999070572';
 
 const CUENTAS = [
   { banco: 'Banco Pichincha', cuenta: '2100298093', ruc: '0993377293001', tipo: 'Corriente'   },

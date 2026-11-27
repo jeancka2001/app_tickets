@@ -309,7 +309,7 @@ const Perfil: React.FC = () => {
 
           <div className="perfil-section-title" style={{ padding: '20px 0 8px' }}>Soporte</div>
           <IonButton expand="block" className="btn-whatsapp-perfil"
-            onClick={() => window.open('https://api.whatsapp.com/send?phone=593980009000', '_blank')}>
+            onClick={() => window.open('https://api.whatsapp.com/send?phone=593999070572', '_blank')}>
             <IonIcon icon={logoWhatsapp} slot="start" />
             Contactar por WhatsApp
           </IonButton>
