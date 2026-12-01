@@ -1,21 +1,21 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Optimizacion y ofuscacion con R8 (requisito de Google Play). Las reglas de Capacitor para sus plugins ya vienen
+# incluidas en @capacitor/android; aqui va lo que se usa por reflexion y no se debe renombrar.
+# DESPUES DE AGREGAR UN PLUGIN: probar la version "release" en un telefono antes de publicarla.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Puente entre el codigo web y el nativo
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Plugins instalados (Capacitor, huella) y las librerias de camara / archivos de Ionic
+-keep class com.getcapacitor.** { *; }
+-keep class com.capacitorjs.plugins.** { *; }
+-keep class ee.forgr.biometric.** { *; }
+-keep class io.ionic.libs.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Anotaciones y tipos genericos que se leen en tiempo de ejecucion
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Para que los errores que muestra Play Console se puedan leer (el mapping.txt va dentro del .aab)
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

@@ -18,8 +18,10 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8: reduce y ofusca el codigo (Google Play exige un minimo). Reglas en proguard-rules.pro
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             ndk {
                 // Hace que Gradle empaquete los símbolos de depuración nativa
                 // dentro del .aab automáticamente -- resuelve la advertencia
