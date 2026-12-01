@@ -20,7 +20,7 @@ import { MS_LOGIN_AUTH_HEADERS } from '../utils/msLoginAuth';
 import { obtenerImgSuscriptor, actualizarImgSuscriptor, subirImagenPerfil } from '../utils/imgSuscriptor';
 import { LegalLinks } from '../components/Legal';
 import { App as CapApp } from '@capacitor/app';
-import { diagnosticoNotificaciones, type DiagnosticoNotificaciones } from '../utils/pushNotifications';
+import { bajaDispositivo, diagnosticoNotificaciones, type DiagnosticoNotificaciones } from '../utils/pushNotifications';
 import { useAppLock } from '../context/AppLockContext';
 import { borrarConfigBloqueo, etiquetaBloqueo, sinBloqueo } from '../utils/bloqueoSesion';
 import './Perfil.css';
@@ -198,6 +198,7 @@ const Perfil: React.FC = () => {
   };
 
   const cerrarSesion = () => {
+    bajaDispositivo(); // este teléfono deja de recibir los avisos de la cuenta
     localStorage.removeItem('userData');
     eliminarCredencialesBiometricas();
     borrarConfigBloqueo();

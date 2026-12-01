@@ -58,3 +58,5 @@
   .sop-redactar ion-textarea { background: #232b45; }
   .sop-redactar ion-button:not(.sop-enviar) { --color: #8090e0; }
 }
+
+.sop-avisos { background: #fff4d6; color: #7a5200; font-size: 13px; text-align: center; padding: 8px 12px 2px; }

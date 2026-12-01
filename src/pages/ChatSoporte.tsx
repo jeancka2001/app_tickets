@@ -8,6 +8,7 @@ import { useHistory, useParams } from 'react-router-dom';
 import { useChats } from '../context/ChatsContext';
 import { obtenerImagen, type OrigenImagen } from '../utils/elegirImagen';
 import ZoomableImage from '../components/ZoomableImage';
+import AvisoRespuestas from '../components/AvisoRespuestas';
 import {
   AVISO_PACIENCIA, chatEnviar, chatMensajes, claveDia, dia, estadoHttp, hora, leerChats, marcarVisto, mensajeError, olvidarChat,
   partesConEnlaces, rutaEnApp, sesionActual, subirImagenChat, terminado, type Mensaje, type Ticket,
@@ -179,6 +180,7 @@ const ChatSoporte: React.FC = () => {
 
       {chat && (
         <IonFooter className="sop-pie">
+          <AvisoRespuestas mensajesCliente={mensajes.filter((m) => m.de === 'cliente').length} />
           {error && <p className="sop-error" role="alert">{error}</p>}
           {foto && (
             <div className="sop-previa">

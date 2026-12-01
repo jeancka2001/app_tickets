@@ -7,6 +7,7 @@ import {
   chatPendientes, chatResumen, guardarChat, leerChats, olvidarChat, porNotificar, sesionActual, sinLeer,
   type ChatGuardado, type ResumenChat,
 } from '../utils/soporteChat';
+import { CLAVE_ABRIR_CHAT, EVENTO_ABRIR_CHAT, EVENTO_PUSH_CHAT, registrarDispositivo } from '../utils/pushNotifications';
 
 /* Lista de chats del cliente, compartida por la pestaña Soporte (y su contador) y la conversación. Se actualiza sola mientras
    la app está a la vista: el resumen cada 30 s y los chats creados en la página o por el equipo cada 60 s. */
@@ -99,6 +100,24 @@ export const ChatsProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
     return () => { sub.then((h) => h.remove()); };
   }, [history]);
+
+  // Notificaciones push del servidor: ligar el teléfono a la cuenta, refrescar al llegar una y abrir el chat al tocarla
+  useEffect(() => { if (cedula) registrarDispositivo(); }, [cedula]);
+  useEffect(() => {
+    const alLlegar = () => { sincronizar(); };
+    const alTocar = async () => {
+      let id = '';
+      try { id = sessionStorage.getItem(CLAVE_ABRIR_CHAT) || ''; } catch { /* sin storage */ }
+      if (!id || !sesionActual()) return;
+      try { sessionStorage.removeItem(CLAVE_ABRIR_CHAT); } catch { /* sin storage */ }
+      await sincronizar(); // puede ser un chat que este teléfono todavía no tenía
+      history.push(misChats().some((c) => String(c.id) === id) ? `/chat/${id}` : '/dashboard/soporte');
+    };
+    window.addEventListener(EVENTO_PUSH_CHAT, alLlegar);
+    window.addEventListener(EVENTO_ABRIR_CHAT, alTocar);
+    alTocar();
+    return () => { window.removeEventListener(EVENTO_PUSH_CHAT, alLlegar); window.removeEventListener(EVENTO_ABRIR_CHAT, alTocar); };
+  }, [cedula, sincronizar, history]);
 
   const nuevos = chats.filter((c) => sinLeer(c, resumen[c.id])).length;
 
