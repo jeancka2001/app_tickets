@@ -58,6 +58,8 @@ interface Registro {
   iva: string;
   comision_bancaria: string;
   comision_boleto: string;
+  comision_extra?: string | null;
+  comision_extra_nombre?: string | null;
   canal: string;
 }
 
@@ -773,6 +775,7 @@ const Compras: React.FC = () => {
             const iva         = parseFloat(reg.iva || '0');
             const comBoleto   = parseFloat(reg.comision_boleto || '0');
             const comBancaria = parseFloat(reg.comision_bancaria || '0');
+            const comExtra    = parseFloat(reg.comision_extra || '0');
             const total       = parseFloat(reg.total_pago || '0');
             return (
               <div className="orden-detalle">
@@ -796,6 +799,7 @@ const Compras: React.FC = () => {
                 {iva > 0 && <div className="orden-fila"><span>IVA</span><span>${iva.toFixed(2)}</span></div>}
                 {comBoleto > 0 && <div className="orden-fila"><span>Comisión de servicio</span><span>${comBoleto.toFixed(2)}</span></div>}
                 {comBancaria > 0 && <div className="orden-fila"><span>Comisión bancaria</span><span>${comBancaria.toFixed(2)}</span></div>}
+                {comExtra > 0 && <div className="orden-fila"><span>{reg.comision_extra_nombre || 'Comisión adicional'}</span><span>${comExtra.toFixed(2)}</span></div>}
                 <div className="orden-fila orden-total"><span>Total</span><span>${total.toFixed(2)}</span></div>
               </div>
             );

@@ -1,3 +1,4 @@
+import { calcularComisionExtra } from '../utils/comisionExtra';
 import { useState, useRef, useEffect } from 'react';
 import marcaTickets from '../images/MARCA_TICKETS.png';
 import {
@@ -35,6 +36,10 @@ interface PagoState {
   idSillas: number[];
   comisionBoleto: number;
   iva: string;
+  // Comision adicional del evento (utils/comisionExtra.ts)
+  comisionExtraNombre?: string | null;
+  comisionExtraTipo?: string | null;
+  comisionExtraValor?: string | number | null;
 }
 
 interface OcrExtracto {
@@ -266,7 +271,9 @@ const Pago: React.FC = () => {
   const ivaRate          = parseFloat((st.iva || '1.00').replace('1.', '0.'));
   const ivaImporte       = subtotal * ivaRate;
   const comisionBancaria = (subtotal + ivaImporte) * met.pct;
-  const total            = subtotal + comisionServicio + ivaImporte + comisionBancaria;
+  // Comision adicional del evento: $ por boleto o % del subtotal; sin IVA ni comision bancaria encima
+  const comisionExtra    = calcularComisionExtra(st, subtotal, cantidadNum);
+  const total            = subtotal + comisionServicio + ivaImporte + comisionBancaria + comisionExtra.monto;
 
   const copiar = (texto: string, id: string) => {
     navigator.clipboard.writeText(texto).then(() => {
@@ -317,6 +324,8 @@ const Pago: React.FC = () => {
           comision_bancaria: comisionBancaria.toFixed(2),
           description:       st.localidadNombre || '',
           iva:               ivaImporte.toFixed(2),
+          comision_extra:        comisionExtra.monto.toFixed(2),
+          comision_extra_nombre: comisionExtra.nombre,
         },
         transaccion: '',
         /* El backend decide QR vs deeplink de Deuna por el canal: "Web" →
@@ -866,6 +875,12 @@ const Pago: React.FC = () => {
                   <span className="pago-val">${comisionServicio.toFixed(2)}</span>
                 </div>
               )}
+              {comisionExtra.monto > 0 && (
+                <div className="pago-fila">
+                  <span className="pago-lbl">{comisionExtra.nombre}</span>
+                  <span className="pago-val">${comisionExtra.monto.toFixed(2)}</span>
+                </div>
+              )}
               {ivaImporte > 0 && (
                 <div className="pago-fila">
                   <span className="pago-lbl">IVA ({Math.round(ivaRate * 100)}%)</span>
@@ -945,6 +960,12 @@ const Pago: React.FC = () => {
                 <div className="pago-fila">
                   <span className="pago-lbl">Servicio Em. por Boleto</span>
                   <span className="pago-val">${comisionServicio.toFixed(2)}</span>
+                </div>
+              )}
+              {comisionExtra.monto > 0 && (
+                <div className="pago-fila">
+                  <span className="pago-lbl">{comisionExtra.nombre}</span>
+                  <span className="pago-val">${comisionExtra.monto.toFixed(2)}</span>
                 </div>
               )}
               {ivaImporte > 0 && (

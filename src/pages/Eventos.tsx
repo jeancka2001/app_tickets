@@ -1,3 +1,4 @@
+import { comisionExtraDeEvento } from '../utils/comisionExtra';
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -61,6 +62,9 @@ interface Evento {
   mapaConcierto: string;
   codigoEvento: string;
   iva?: string;
+  comision_extra_nombre?: string | null;
+  comision_extra_tipo?: string | null;
+  comision_extra_valor?: string | number | null;
   localidades?: Localidad[];
 }
 
@@ -311,6 +315,8 @@ const Eventos: React.FC = () => {
       idPrecio:        precio.id,
       comisionBoleto:  precio.comision_boleto || '0',
       iva:             eventoSeleccionado?.iva || '1.00',
+      // Comision adicional del evento (nombre, $ por boleto o % del subtotal)
+      ...comisionExtraDeEvento(eventoSeleccionado),
     });
   };
 

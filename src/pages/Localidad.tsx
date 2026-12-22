@@ -66,6 +66,9 @@ interface NavState {
   idPrecio?: number;
   comisionBoleto?: string;
   iva?: string;
+  comisionExtraNombre?: string | null;
+  comisionExtraTipo?: string | null;
+  comisionExtraValor?: string | number | null;
 }
 
 /* Número visible en el botón */
@@ -701,6 +704,9 @@ const Localidad: React.FC = () => {
               idSillas:        tipo === 'correlativo' ? [] : sel.map(s => s.idsilla),
               comisionBoleto:  parseFloat(st.comisionBoleto || '0'),
               iva:             st.iva || '1.00',
+              comisionExtraNombre: st.comisionExtraNombre ?? null,
+              comisionExtraTipo:   st.comisionExtraTipo ?? null,
+              comisionExtraValor:  st.comisionExtraValor ?? null,
             });
           }}>
             Pagar
