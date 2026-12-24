@@ -41,6 +41,7 @@ import { consumirNoReabrirLocalidades } from '../utils/ordenCreada';
 import { factorDePrecio } from '../utils/factorBoletos';
 import { esLocalidadGratis, maximoGratis, textoPrecio } from '../utils/localidadGratis';
 import './Eventos.css';
+import { eventoVigente, fechaYHora } from '../utils/fechaEvento';
 
 interface Localidad {
   id: number;
@@ -70,6 +71,7 @@ interface Evento {
   nombreConcierto: string;
   fechaConcierto: string;
   horaConcierto: string;
+  fecha_por_confirmar?: number | boolean | string | null;
   lugarConcierto: string;
   cuidadConcert: string;
   imagenConcierto: string;
@@ -254,7 +256,7 @@ const Eventos: React.FC = () => {
       if (resActivo.data.success) {
         const hoy = new Date();
         const soloFuturos = (resActivo.data.data as Evento[]).filter(ev => {
-          return new Date(ev.fechaConcierto + 'T23:59:59') > hoy;
+          return eventoVigente(ev, hoy);
         });
         setEventos(soloFuturos);
       } else setError('No se pudieron cargar los eventos');
@@ -467,7 +469,7 @@ const Eventos: React.FC = () => {
                   <h2 className="evento-nombre">{ev.nombreConcierto}</h2>
                   <div className="evento-detalle">
                     <IonIcon icon={calendarNumberOutline} />
-                    <span>{formatFecha(ev.fechaConcierto)} · {ev.horaConcierto}</span>
+                    <span>{fechaYHora(ev, formatFecha)}</span>
                   </div>
                   <div className="evento-detalle">
                     <IonIcon icon={locationOutline} />
@@ -510,7 +512,7 @@ const Eventos: React.FC = () => {
                       <h2 className="evento-nombre">{ev.nombreConcierto}</h2>
                       <div className="evento-detalle">
                         <IonIcon icon={calendarNumberOutline} />
-                        <span>{formatFecha(ev.fechaConcierto)} · {ev.horaConcierto}</span>
+                        <span>{fechaYHora(ev, formatFecha)}</span>
                       </div>
                       <div className="evento-detalle">
                         <IonIcon icon={locationOutline} />
@@ -589,7 +591,7 @@ const Eventos: React.FC = () => {
                   <div className="modal-evento-overlay">
                     <h2 className="modal-evento-nombre">{eventoSeleccionado.nombreConcierto}</h2>
                     <p className="modal-evento-fecha">
-                      {formatFecha(eventoSeleccionado.fechaConcierto)} · {eventoSeleccionado.horaConcierto}
+                      {fechaYHora(eventoSeleccionado, formatFecha)}
                     </p>
                     <p className="modal-evento-lugar">
                       {eventoSeleccionado.lugarConcierto}, {eventoSeleccionado.cuidadConcert}
