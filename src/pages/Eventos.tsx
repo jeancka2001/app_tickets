@@ -38,6 +38,8 @@ import { MS_LOGIN_AUTH_HEADERS } from '../utils/msLoginAuth';
 import marcaTickets from '../images/MARCA_TICKETS.png';
 import EstadoError from '../components/EstadoError';
 import { consumirNoReabrirLocalidades } from '../utils/ordenCreada';
+import { factorDePrecio } from '../utils/factorBoletos';
+import { esLocalidadGratis, maximoGratis, textoPrecio } from '../utils/localidadGratis';
 import './Eventos.css';
 
 interface Localidad {
@@ -49,6 +51,18 @@ interface Localidad {
   tipo_localidad: string;
   mensaje_promocion: string;
   comision_boleto?: string;
+  // x2: entradas por precio (filas/mesas en la raiz del diseno; correlativo en datos o "doble boleto")
+  factor_boletos?: string | number | null;
+  correlativo_factor_boletos?: string | number | null;
+  correlativo_doble_boleto?: string | boolean | null;
+  // Opciones de compra de la localidad (Promo 2x1...): cada una con su precio y sus entradas por precio
+  modalidades?: { codigo: string; nombre: string; precio: string | number; factor: number }[];
+  // Fila armada en la lista a partir de una opcion de compra
+  modalidadCodigo?: string;
+  modalidadNombre?: string;
+  // Localidad gratis (se pide sin pagar, con un maximo por persona)
+  gratis?: number | string | null;
+  max_gratis_por_persona?: number | string | null;
 }
 
 interface Evento {
@@ -67,6 +81,21 @@ interface Evento {
   comision_extra_valor?: string | number | null;
   localidades?: Localidad[];
 }
+
+/* Cada localidad seguida de sus opciones de compra (Promo 2x1...) como filas aparte, igual que la pagina y la app de
+   venta: la fila de la opcion lleva su precio, sus entradas por precio y su codigo (el backend cobra con el de la BD).
+   Las localidades gratis no tienen opciones de compra. */
+const filasConOpciones = (lista: Localidad[]): Localidad[] => lista.flatMap((p) => [
+  p,
+  ...(esLocalidadGratis(p) ? [] : (p.modalidades || [])).map((m) => ({
+    ...p,
+    precio_normal: String(m.precio),
+    factor_boletos: m.factor,
+    modalidadCodigo: m.codigo,
+    modalidadNombre: m.nombre,
+    mensaje_promocion: '',
+  })),
+]);
 
 const MESES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 
@@ -314,6 +343,11 @@ const Eventos: React.FC = () => {
       codigoEvento:    eventoSeleccionado?.codigoEvento || '',
       idPrecio:        precio.id,
       comisionBoleto:  precio.comision_boleto || '0',
+      // x2 / Promo 2x1 con la misma regla que la pagina y el backend; la opcion de compra va con su codigo
+      factorBoletos:   factorDePrecio(precio),
+      modalidadCodigo: precio.modalidadCodigo || '',
+      gratis:          esLocalidadGratis(precio),
+      maxGratis:       maximoGratis(precio),
       iva:             eventoSeleccionado?.iva || '1.00',
       // Comision adicional del evento (nombre, $ por boleto o % del subtotal)
       ...comisionExtraDeEvento(eventoSeleccionado),
@@ -522,7 +556,7 @@ const Eventos: React.FC = () => {
                 {popoverPrecios.map((p) => (
                   <li key={p.id} className="pp-item">
                     <span className="pp-nombre">{p.localidad.replace(/__+/g, '').trim()}</span>
-                    <span className="pp-precio">${parseFloat(p.precio_normal).toFixed(2)}</span>
+                    <span className="pp-precio">{textoPrecio(p, p.precio_normal)}</span>
                   </li>
                 ))}
               </ul>
@@ -581,17 +615,30 @@ const Eventos: React.FC = () => {
                     </div>
                   )}
 
-                  {!cargandoPrecios && precios.map((precio) => (
-                    <div key={precio.id} className="precio-card">
+                  {!cargandoPrecios && filasConOpciones(precios).map((precio) => (
+                    <div key={`${precio.id}-${precio.modalidadCodigo || ''}`} className="precio-card">
                       <div className="precio-card-top">
                         <div className="precio-info">
-                          <span className="precio-localidad">{precio.localidad.replace(/__+/g, '').trim()}</span>
+                          <span className="precio-localidad">
+                            {precio.localidad.replace(/__+/g, '').trim()}
+                            {precio.modalidadNombre ? ` · ${precio.modalidadNombre}` : ((precio.modalidades || []).length ? ' · Individual' : '')}
+                          </span>
                           <IonBadge className={`badge-tipo ${precio.tipo_localidad === 'mesa' ? 'badge-mesa' : 'badge-correlativo'}`}>
                             {precio.tipo_localidad === 'mesa' ? 'Mesa' : 'General'}
                           </IonBadge>
                         </div>
-                        <span className="precio-valor">${parseFloat(precio.precio_normal).toFixed(2)}</span>
+                        <span className="precio-valor">{textoPrecio(precio, precio.precio_normal)}</span>
                       </div>
+
+                      {esLocalidadGratis(precio) ? (
+                        <div className="precio-promo">
+                          <span>Sin costo · máximo {maximoGratis(precio)} por persona</span>
+                        </div>
+                      ) : factorDePrecio(precio) > 1 ? (
+                        <div className="precio-promo">
+                          <span>{factorDePrecio(precio)} entradas por cada precio</span>
+                        </div>
+                      ) : null}
 
                       {precio.mensaje_promocion ? (
                         <div className="precio-promo">

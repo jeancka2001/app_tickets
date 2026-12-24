@@ -69,6 +69,12 @@ interface NavState {
   comisionExtraNombre?: string | null;
   comisionExtraTipo?: string | null;
   comisionExtraValor?: string | number | null;
+  // x2 / Promo 2x1: entradas por cada precio (1 = normal) y codigo de la opcion de compra elegida
+  factorBoletos?: number;
+  modalidadCodigo?: string;
+  // Localidad gratis: se pide sin pagar, hasta maxGratis boletos por persona
+  gratis?: boolean;
+  maxGratis?: number;
 }
 
 /* Número visible en el botón */
@@ -154,6 +160,11 @@ const Localidad: React.FC = () => {
   const precio = parseFloat(st.precio || '0');
   const tipo   = (st.tipo || 'correlativo').toLowerCase();
   const nombre = (st.nombre || '').replace(/__+/g, '').trim();
+  // x2: cada precio son "factor" entradas (correlativo: de a paquetes; filas/mesas: de a pares en la misma mesa o fila)
+  const factor = Math.max(1, Math.min(10, Math.floor(Number(st.factorBoletos) || 1)));
+  // Gratis: no se pueden elegir mas boletos que el maximo por persona (el backend tambien cuenta los que ya pidio)
+  const esGratis = !!st.gratis;
+  const limite = esGratis ? Math.max(1, Math.min(MAX_SEL, Math.floor(Number(st.maxGratis) || 2))) : MAX_SEL;
 
   /* ── Salir de la pantalla (botón de la barra o atrás físico/gesto) ──
      Si hay algo reservado, confirma antes de descartarlo — useIonViewWillLeave
@@ -425,7 +436,7 @@ const Localidad: React.FC = () => {
     const isSel = sel.some(s => s.idsilla === item.idsilla);
     if (!isSel && item.estado !== 'disponible') return;
     if (procesando.has(item.idsilla)) return;
-    if (!isSel && sel.length >= MAX_SEL) return;
+    if (!isSel && sel.length >= limite) return;
 
     setProcesando(p => new Set([...p, item.idsilla]));
     try {
@@ -441,7 +452,8 @@ const Localidad: React.FC = () => {
   /* ── Cambiar cantidad correlativa ── */
   const cambiarCantidad = async (delta: 1 | -1) => {
     if (!localidad) return;
-    const max  = Math.min(localidad.resumen.disponibles, MAX_SEL);
+    // Con x2 cada paso es un paquete de "factor" entradas
+    const max  = Math.floor(Math.min(localidad.resumen.disponibles, limite) / factor);
     const next = cantidad + delta;
     if (next < 1 || next > max) return;
 
@@ -458,7 +470,7 @@ const Localidad: React.FC = () => {
           id,
           cedula:      ud.cedula || '',
           estado:      'reservado',
-          cantidad:    1,
+          cantidad:    factor,
           mas,
           id_usuario:  ud.id || ud.id_usuario || 0,
           id_operador: 0,
@@ -487,11 +499,24 @@ const Localidad: React.FC = () => {
 
   const bloqueada = (item: SillaItem) => {
     if (sel.some(s => s.idsilla === item.idsilla)) return false;
-    return item.estado !== 'disponible' || sel.length >= MAX_SEL;
+    return item.estado !== 'disponible' || sel.length >= limite;
   };
 
-  const cantCarrito  = tipo === 'correlativo' ? cantidad : sel.length;
-  const totalCarrito = cantCarrito * precio;
+  // Entradas (asientos) y precios a cobrar: con x2 se cobra un precio por cada "factor" entradas
+  const cantCarrito  = tipo === 'correlativo' ? cantidad * factor : sel.length;
+  const paquetesCarrito = factor > 1 ? Math.ceil(cantCarrito / factor) : cantCarrito;
+  const totalCarrito = esGratis ? 0 : paquetesCarrito * precio;
+  // Mesas / filas con sillas sueltas (x2 exige grupos completos en la misma mesa o fila, igual que el backend)
+  const gruposIncompletos = (() => {
+    if (factor <= 1 || tipo === 'correlativo') return [] as string[];
+    const conteo = new Map<string, number>();
+    sel.forEach(s => {
+      // Mismo agrupamiento que el backend (validarParesNumerados): mesa por su mesa, fila por su fila
+      const g = `${tipo === 'mesa' ? 'Mesa' : 'Fila'} ${String((tipo === 'mesa' ? s.mesa : s.fila) ?? '').split('__')[0]}`.trim();
+      conteo.set(g, (conteo.get(g) || 0) + 1);
+    });
+    return [...conteo].filter(([, n]) => n % factor !== 0).map(([g, n]) => `${g} (${n})`);
+  })();
 
   const esMapa = tipo === 'fila' || tipo === 'mesa';
   usePinchZoom(mapScrollRef, zoom, setZoom, esMapa && !cargando && !!localidad);
@@ -500,7 +525,8 @@ const Localidad: React.FC = () => {
      o selector de cantidad correlativo) y no queda ninguna reserva/cambio
      de cantidad esperando respuesta — antes en correlativo el botón salía
      antes de que cargaran los +/−, y se podía pagar a medias. */
-  const listoParaPagar = !cargando && !!localidad && procesando.size === 0 && !actualizandoCant;
+  const listoParaPagar = !cargando && !!localidad && procesando.size === 0 && !actualizandoCant
+    && gruposIncompletos.length === 0;
 
   return (
     <IonPage>
@@ -557,7 +583,10 @@ const Localidad: React.FC = () => {
             {/* ── CORRELATIVO ── */}
             {tipo === 'correlativo' && (
               <div className="corr-view">
-                <p className="corr-desc">Boletos asignados automáticamente. Máx. {MAX_SEL}.</p>
+                <p className="corr-desc">
+                  Boletos asignados automáticamente. Máx. {limite}{esGratis ? ' gratis por persona' : ''}.
+                  {factor > 1 ? ` Cada precio incluye ${factor} entradas.` : ''}
+                </p>
                 <div className="qty-row">
                   <button className="qty-btn" onClick={() => cambiarCantidad(-1)} disabled={actualizandoCant}>
                     <IonIcon icon={removeOutline} />
@@ -568,7 +597,9 @@ const Localidad: React.FC = () => {
                   </button>
                 </div>
                 <p className="price-line">
-                  ${precio.toFixed(2)} × {cantidad} = <strong>${totalCarrito.toFixed(2)}</strong>
+                  {esGratis
+                    ? <>{cantCarrito} boleto{cantCarrito > 1 ? 's' : ''} · <strong>GRATIS</strong></>
+                    : <>${precio.toFixed(2)} × {cantidad}{factor > 1 ? ` (x${factor}: ${cantCarrito} entradas)` : ''} = <strong>${totalCarrito.toFixed(2)}</strong></>}
                 </p>
               </div>
             )}
@@ -577,7 +608,13 @@ const Localidad: React.FC = () => {
             {(tipo === 'fila' || tipo === 'mesa') && (
               <div className="map-section">
                 <div className="map-topbar">
-                  <p className="corr-desc">Seleccione Boletos. Máx. {MAX_SEL}.</p>
+                  <p className="corr-desc">Seleccione Boletos. Máx. {limite}{esGratis ? ' gratis por persona' : ''}.</p>
+                  {factor > 1 && (
+                    <p className="corr-desc">
+                      <strong>x{factor}</strong>: elija de {factor} en {factor} asientos en la misma {tipo === 'mesa' ? 'mesa' : 'fila'} · ${precio.toFixed(2)} cada {factor}.
+                      {gruposIncompletos.length > 0 && <span style={{ color: '#c0392b' }}> Falta completar: {gruposIncompletos.join(', ')}.</span>}
+                    </p>
+                  )}
                   <div className="legend">
                     <span className="leg l-disp">Disponible</span>
                     <span className="leg l-res">Reservada</span>
@@ -591,8 +628,10 @@ const Localidad: React.FC = () => {
                   </div>
                 </div>
 
-                {sel.length >= MAX_SEL && (
-                  <p className="max-warn">Máximo {MAX_SEL} asientos por compra</p>
+                {sel.length >= limite && (
+                  <p className="max-warn">
+                    {esGratis ? `Máximo ${limite} boletos gratis por persona` : `Máximo ${limite} asientos por compra`}
+                  </p>
                 )}
 
                 <div className="map-scroll" ref={mapScrollRef}>
@@ -686,8 +725,8 @@ const Localidad: React.FC = () => {
           <div className="cart-left">
             <IonIcon icon={cartOutline} className="cart-ico" />
             <div>
-              <span className="cart-q">{cantCarrito}/{MAX_SEL} asientos</span>
-              <span className="cart-t">${totalCarrito.toFixed(2)}</span>
+              <span className="cart-q">{cantCarrito}/{limite} asientos</span>
+              <span className="cart-t">{esGratis ? 'GRATIS' : `$${totalCarrito.toFixed(2)}`}</span>
             </div>
           </div>
           <IonButton className="btn-pay" disabled={!listoParaPagar} onClick={() => {
@@ -707,9 +746,13 @@ const Localidad: React.FC = () => {
               comisionExtraNombre: st.comisionExtraNombre ?? null,
               comisionExtraTipo:   st.comisionExtraTipo ?? null,
               comisionExtraValor:  st.comisionExtraValor ?? null,
+              factorBoletos:   factor,
+              modalidadCodigo: st.modalidadCodigo || '',
+              gratis:          esGratis,
+              maxGratis:       limite,
             });
           }}>
-            Pagar
+            {esGratis ? 'Continuar' : 'Pagar'}
           </IonButton>
         </div>
       )}

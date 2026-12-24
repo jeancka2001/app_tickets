@@ -23,6 +23,7 @@ import { MS_LOGIN_AUTH_HEADERS } from '../utils/msLoginAuth';
 import { obtenerMetodosPagoActivos } from '../utils/metodosPago';
 import { usePendientes } from '../context/PendientesContext';
 import { qrDunaSrc, compartirQrDuna, puedeCompartirQr } from '../utils/dunaQr';
+import { FORMA_PAGO_GRATIS } from '../utils/localidadGratis';
 import './Pago.css';
 
 interface PagoState {
@@ -40,6 +41,12 @@ interface PagoState {
   comisionExtraNombre?: string | null;
   comisionExtraTipo?: string | null;
   comisionExtraValor?: string | number | null;
+  // x2 / Promo 2x1: entradas por cada precio (1 = normal); cantidad = entradas. Codigo de la opcion de compra elegida
+  factorBoletos?: number;
+  modalidadCodigo?: string;
+  // Localidad gratis: se pide con el metodo "Gratis" (sin pagar, hasta maxGratis por persona)
+  gratis?: boolean;
+  maxGratis?: number;
 }
 
 interface OcrExtracto {
@@ -140,6 +147,8 @@ const Pago: React.FC = () => {
   const { refreshPendientes } = usePendientes();
   const st = location.state ?? ({} as PagoState);
   const ud = getUserData();
+  /* Localidad gratis: un solo "metodo" (Gratis), todo en $0.00 y los boletos llegan al correo */
+  const esGratis = !!st.gratis;
 
   /* ── Selección ── */
   const [metodo, setMetodo]     = useState('');
@@ -191,6 +200,14 @@ const Pago: React.FC = () => {
      comisión global del método). */
   useEffect(() => {
     let cancelado = false;
+    if (esGratis) {
+      setMetodosDisponibles([{
+        key: FORMA_PAGO_GRATIS, label: 'Boletos gratis', pct: 0, aplicaComisionBoleto: false,
+        desc: `Sin costo · máximo ${Math.max(1, Number(st.maxGratis) || 2)} por persona`,
+      }]);
+      setMetodo(FORMA_PAGO_GRATIS);
+      return;
+    }
     (async () => {
       const activos = await obtenerMetodosPagoActivos(st.codigoEvento);
       const porMetodo = new Map(activos.map(a => [a.metodo, a]));
@@ -209,7 +226,7 @@ const Pago: React.FC = () => {
       setMetodo(prev => prev || lista[0]?.key || '');
     })();
     return () => { cancelado = true; };
-  }, [st.codigoEvento]);
+  }, [st.codigoEvento, esGratis, st.maxGratis]);
 
   /* ── Depósito ── */
   const inputRef       = useRef<HTMLInputElement>(null);
@@ -260,19 +277,23 @@ const Pago: React.FC = () => {
 
   /* Convertir siempre a number — location.state puede venir como string
      cuando Ionic reutiliza la página en la pila de navegación */
-  const precioNum   = Number(st.precio        || 0);
+  const precioNum   = esGratis ? 0 : Number(st.precio || 0);
   const cantidadNum = Number(st.cantidad      || 1);
-  const comBoleto   = Number(st.comisionBoleto || 0);
+  const comBoleto   = esGratis ? 0 : Number(st.comisionBoleto || 0);
+  // x2 / Promo 2x1: se cobra un precio por cada "factor" entradas (igual que la pagina y la app de venta)
+  const factorNum     = Math.max(1, Math.min(10, Math.floor(Number(st.factorBoletos) || 1)));
+  const cantidadCobro = factorNum > 1 ? Math.ceil(cantidadNum / factorNum) : cantidadNum;
 
-  const subtotal         = precioNum * cantidadNum;
+  const subtotal         = precioNum * cantidadCobro;
   /* El backend (registraCompra) guarda lo que se le manda: si este método
-     no cobra emisión por boleto para el evento, va en 0 en total y detalle. */
-  const comisionServicio = met.aplicaComisionBoleto ? cantidadNum * comBoleto : 0;
+     no cobra emisión por boleto para el evento, va en 0 en total y detalle.
+     La emisión sigue siendo por entrada (con x2: factor por cada precio). */
+  const comisionServicio = met.aplicaComisionBoleto ? cantidadCobro * comBoleto * factorNum : 0;
   const ivaRate          = parseFloat((st.iva || '1.00').replace('1.', '0.'));
   const ivaImporte       = subtotal * ivaRate;
   const comisionBancaria = (subtotal + ivaImporte) * met.pct;
-  // Comision adicional del evento: $ por boleto o % del subtotal; sin IVA ni comision bancaria encima
-  const comisionExtra    = calcularComisionExtra(st, subtotal, cantidadNum);
+  // Comision adicional del evento: $ por boleto o % del subtotal; sin IVA ni comision bancaria encima. Gratis: nada
+  const comisionExtra    = esGratis ? { monto: 0, nombre: '' } : calcularComisionExtra(st, subtotal, cantidadNum);
   const total            = subtotal + comisionServicio + ivaImporte + comisionBancaria + comisionExtra.monto;
 
   const copiar = (texto: string, id: string) => {
@@ -299,7 +320,8 @@ const Pago: React.FC = () => {
            público de la web para esta misma opción (ver comentario en
            METODOS_CONFIGURABLES). "Banco Guayaquil" en la app == "Efectivo"
            en el admin/backend. */
-        forma_pago: metodo === 'Banco Guayaquil' ? 'Efectivo'
+        forma_pago: esGratis ? FORMA_PAGO_GRATIS
+          : metodo === 'Banco Guayaquil' ? 'Efectivo'
           : metodo === 'Deposito' ? 'Transferencia'
           : metodo,
         concierto: [{
@@ -308,8 +330,12 @@ const Pago: React.FC = () => {
           idespaciolocalida:   st.idPrecio        || 0,
           CODIGEVENTO:         st.codigoEvento    || '',
           cantidad:            st.cantidad        || 1,
+          // x2: el backend arma las entradas como paquetes x factor (y valida sillas de a pares por mesa o fila)
+          cantidad_paquetes:   cantidadCobro,
+          factor_boletos:      factorNum,
+          ...(st.modalidadCodigo ? { modalidad_codigo: st.modalidadCodigo } : {}),
           localidad_nombre:    st.localidadNombre || '',
-          localidad_precio:    st.precio          || 0,
+          localidad_precio:    precioNum,
           comision_por_boleto: comisionServicio.toFixed(2),
           iva:                 ivaImporte.toFixed(2),
           discapacida:         false,
@@ -500,7 +526,7 @@ const Pago: React.FC = () => {
             </IonButtons>
           )}
           <IonTitle>
-            {fase === 'exito'    ? 'Pago registrado'
+            {fase === 'exito'    ? (esGratis ? 'Boletos confirmados' : 'Pago registrado')
               : fase === 'resumen'  ? 'Resumen de compra'
               : fase === 'deposito' ? 'Realizar transferencia'
               : fase === 'bg'       ? 'Código de pago'
@@ -518,8 +544,10 @@ const Pago: React.FC = () => {
         {fase === 'exito' && (
           <div className="pago-exito">
             <IonIcon icon={checkmarkCircleOutline} className="pago-exito-icon" />
-            <h2>¡Pedido registrado!</h2>
-            {metodo === 'Deposito'
+            <h2>{esGratis ? '¡Listo!' : '¡Pedido registrado!'}</h2>
+            {esGratis
+              ? <p>Tus boletos gratis ya están confirmados. Te llegan en unos minutos a {ud.email ? <strong>{ud.email}</strong> : 'tu correo'} y también los ves en Mis compras.</p>
+              : metodo === 'Deposito'
               ? <p>Tu comprobante fue recibido. Verificaremos tu pago y activaremos tus boletos en breve.</p>
               : qrExito
                 ? <p>Escanea este código con la app de Deuna o de tu banco (desde cualquier teléfono) para completar el pago. También lo encuentras en Compras.</p>
@@ -811,13 +839,13 @@ const Pago: React.FC = () => {
                 </span>
               </div>
               <div className="pago-fila">
-                <span className="pago-lbl">Precio por boleto</span>
-                <span className="pago-val">${precioNum.toFixed(2)}</span>
+                <span className="pago-lbl">{factorNum > 1 ? `Precio (cada ${factorNum} entradas)` : 'Precio por boleto'}</span>
+                <span className="pago-val">{esGratis ? 'GRATIS' : `$${precioNum.toFixed(2)}`}</span>
               </div>
             </div>
 
             <div className="pago-card">
-              <h3 className="pago-card-title">Método de pago</h3>
+              <h3 className="pago-card-title">{esGratis ? 'Boletos gratis' : 'Método de pago'}</h3>
               {metodosDisponibles === null ? (
                 <div className="dep-ocr-loading">
                   <IonSpinner name="crescent" />
@@ -887,10 +915,12 @@ const Pago: React.FC = () => {
                   <span className="pago-val">${ivaImporte.toFixed(2)}</span>
                 </div>
               )}
-              <div className="pago-fila">
-                <span className="pago-lbl">Comisión Bancaria ({Math.round(met.pct * 100)}%)</span>
-                <span className="pago-val">${comisionBancaria.toFixed(2)}</span>
-              </div>
+              {!esGratis && (
+                <div className="pago-fila">
+                  <span className="pago-lbl">Comisión Bancaria ({Math.round(met.pct * 100)}%)</span>
+                  <span className="pago-val">${comisionBancaria.toFixed(2)}</span>
+                </div>
+              )}
               <div className="pago-divider" />
               <div className="pago-fila pago-total-row">
                 <span>TOTAL A PAGAR</span>
@@ -953,7 +983,7 @@ const Pago: React.FC = () => {
             <div className="pago-card">
               <h3 className="pago-card-title">Detalle de precios</h3>
               <div className="pago-fila">
-                <span className="pago-lbl">Subtotal ({cantidadNum} × ${precioNum.toFixed(2)})</span>
+                <span className="pago-lbl">Subtotal ({cantidadCobro} × ${precioNum.toFixed(2)}{factorNum > 1 ? `, x${factorNum}` : ''})</span>
                 <span className="pago-val">${subtotal.toFixed(2)}</span>
               </div>
               {comisionServicio > 0 && (
@@ -974,10 +1004,12 @@ const Pago: React.FC = () => {
                   <span className="pago-val">${ivaImporte.toFixed(2)}</span>
                 </div>
               )}
-              <div className="pago-fila">
-                <span className="pago-lbl">Comisión Bancaria ({Math.round(met.pct * 100)}%)</span>
-                <span className="pago-val">${comisionBancaria.toFixed(2)}</span>
-              </div>
+              {!esGratis && (
+                <div className="pago-fila">
+                  <span className="pago-lbl">Comisión Bancaria ({Math.round(met.pct * 100)}%)</span>
+                  <span className="pago-val">${comisionBancaria.toFixed(2)}</span>
+                </div>
+              )}
               <div className="pago-divider" />
               <div className="pago-fila pago-total-row">
                 <span>TOTAL A PAGAR</span>
@@ -1005,7 +1037,7 @@ const Pago: React.FC = () => {
 
             <IonButton expand="block" className="btn-confirmar"
               onClick={confirmar} disabled={cargando || procesandoCompra}>
-              {`Confirmar y pagar  $${total.toFixed(2)}`}
+              {esGratis ? 'Obtener boletos gratis' : `Confirmar y pagar  $${total.toFixed(2)}`}
             </IonButton>
 
             <IonButton expand="block" fill="outline" className="btn-volver-compra"
